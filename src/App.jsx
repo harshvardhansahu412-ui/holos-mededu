@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { supabase, supabaseReady } from "./supabase";
-import { BookOpen, FileText, GraduationCap, LayoutDashboard, LogOut, ShieldCheck, ClipboardList, Search, LockKeyhole, Upload, Clock, FileCheck, UserRound, Bell, Megaphone, CalendarDays, CheckCircle2, Trash2, Bookmark, RotateCcw } from "lucide-react";
+import { BookOpen, FileText, GraduationCap, LayoutDashboard, LogOut, ShieldCheck, ClipboardList, Search, LockKeyhole, Upload, Clock, FileCheck, UserRound, Bell, Megaphone, CalendarDays, CheckCircle2, Trash2, Menu, X } from "lucide-react";
 
 const SUBJECTS = ["Anatomy", "Physiology", "Biochemistry", "Pathology", "Microbiology"];
 const ACADEMIC_YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year", "Internship", "Other"];
@@ -19,6 +19,7 @@ export default function App() {
   const [subjectsLoading, setSubjectsLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState("Dashboard");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [subject, setSubject] = useState("Anatomy");
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -29,32 +30,6 @@ export default function App() {
   const [completedChapterIds, setCompletedChapterIds] = useState([]);
   const [progressLoading, setProgressLoading] = useState(false);
   const [progressSaving, setProgressSaving] = useState("");
-  const [bookmarks, setBookmarks] = useState({ chapters: [], notes: [] });
-  const [revisionChapterIds, setRevisionChapterIds] = useState([]);
-  const [learningLoadedFor, setLearningLoadedFor] = useState("");
-
-  useEffect(() => {
-    if (!session?.user?.id) { setLearningLoadedFor(""); setBookmarks({chapters:[],notes:[]}); setRevisionChapterIds([]); return; }
-    setLearningLoadedFor("");
-    try {
-      const saved = JSON.parse(localStorage.getItem(`holos_learning_${session.user.id}`) || "{}");
-      setBookmarks({chapters: saved.bookmarks?.chapters || [], notes: saved.bookmarks?.notes || []});
-      setRevisionChapterIds(saved.revisionChapterIds || []);
-    } catch { setBookmarks({chapters:[],notes:[]}); setRevisionChapterIds([]); }
-    setLearningLoadedFor(session.user.id);
-  }, [session?.user?.id]);
-
-  useEffect(() => {
-    if (!session?.user?.id || learningLoadedFor !== session.user.id) return;
-    localStorage.setItem(`holos_learning_${session.user.id}`, JSON.stringify({bookmarks, revisionChapterIds}));
-  }, [session?.user?.id, bookmarks, revisionChapterIds, learningLoadedFor]);
-
-  function toggleBookmark(type, id) {
-    setBookmarks(current => ({...current, [type]: current[type].includes(id) ? current[type].filter(x=>x!==id) : [...current[type], id]}));
-  }
-  function toggleRevision(id) {
-    setRevisionChapterIds(current => current.includes(id) ? current.filter(x=>x!==id) : [...current, id]);
-  }
 
   useEffect(() => {
     if (!supabaseReady) return;
@@ -71,28 +46,26 @@ export default function App() {
 
   useEffect(() => {
     if (session?.user && profile?.course_id) {
-      loadCourseSubjects(profile.course_id, profile.academic_year);
+      loadCourseSubjects(profile.course_id);
     } else if (session?.user) {
       setCourseSubjects([]);
       setNotes([]);
       setChapters([]);
     }
-  }, [session, profile?.course_id, profile?.academic_year]);
+  }, [session, profile?.course_id]);
 
   useEffect(() => {
-    if (session?.user && profile?.course_id && profile?.academic_year) {
-      loadNotes(profile.course_id, profile.academic_year);
-      loadStudyProgress(profile.course_id, profile.academic_year);
-    } else if (session?.user) {
-      setNotes([]); setChapters([]); setCompletedChapterIds([]);
+    if (session?.user && profile?.course_id) {
+      loadNotes(profile.course_id);
+      loadStudyProgress(profile.course_id);
     }
-  }, [session, profile?.course_id, profile?.academic_year, courseSubjects]);
+  }, [session, profile?.course_id, courseSubjects]);
 
-  async function loadCourseSubjects(courseId, academicYear) {
-    if (!courseId || !academicYear) { setCourseSubjects([]); setNotes([]); setChapters([]); return; }
+  async function loadCourseSubjects(courseId) {
+    if (!courseId) return;
     setSubjectsLoading(true);
     const { data, error } = await supabase.from("subjects")
-      .select("id,name").eq("course_id", courseId).eq("academic_year", academicYear).eq("is_active", true).order("name");
+      .select("id,name").eq("course_id", courseId).order("name");
     if (error) setNotice("Subjects could not be loaded: " + error.message);
     else {
       setCourseSubjects(data || []);
@@ -119,24 +92,24 @@ export default function App() {
     } : data);
   }
 
-  async function loadNotes(courseId, academicYear) {
-    if (!courseId || !academicYear) { setNotes([]); return; }
+  async function loadNotes(courseId) {
+    if (!courseId) { setNotes([]); return; }
     const { data, error } = await supabase.from("notes")
-      .select("id,title,description,file_path,is_premium,chapter_id,chapters(title,subjects(id,name,course_id,academic_year))")
+      .select("id,title,description,file_path,is_premium,chapter_id,chapters(title,subjects(id,name,course_id))")
       .eq("is_published", true).order("created_at", { ascending: false });
     if (error) { setNotice(error.message); return; }
-    setNotes((data || []).filter(note => note.chapters?.subjects?.course_id === courseId && note.chapters?.subjects?.academic_year === academicYear));
+    setNotes((data || []).filter(note => note.chapters?.subjects?.course_id === courseId));
   }
 
-  async function loadStudyProgress(courseId, academicYear) {
+  async function loadStudyProgress(courseId) {
     if (!session?.user?.id) return;
     setProgressLoading(true);
     const [{ data: chapterData, error: chapterError }, { data: progressData, error: progressError }] = await Promise.all([
-      supabase.from("chapters").select("id,title,subject_id,sort_order,subjects(id,name,course_id,academic_year)").order("sort_order"),
+      supabase.from("chapters").select("id,title,subject_id,sort_order,subjects(id,name,course_id)").order("sort_order"),
       supabase.from("student_chapter_progress").select("chapter_id").eq("user_id", session.user.id)
     ]);
     if (chapterError) setNotice("Chapters load error: " + chapterError.message);
-    else setChapters((chapterData || []).filter(chapter => chapter.subjects?.course_id === courseId && chapter.subjects?.academic_year === academicYear));
+    else setChapters((chapterData || []).filter(chapter => chapter.subjects?.course_id === courseId));
     if (progressError) setNotice("Progress load error: " + progressError.message);
     else setCompletedChapterIds((progressData || []).map(item => item.chapter_id));
     setProgressLoading(false);
@@ -184,23 +157,6 @@ export default function App() {
   async function signOut() { await supabase.auth.signOut(); setTab("Dashboard"); }
 
   async function openNote(note) {
-    // Premium PDFs must be explicitly granted to the signed-in student.
-    if (note.is_premium && profile?.role !== "admin") {
-      const { data: access, error: accessError } = await supabase
-        .from("note_access")
-        .select("note_id")
-        .eq("user_id", session.user.id)
-        .eq("note_id", note.id)
-        .maybeSingle();
-      if (accessError) {
-        setNotice("Could not verify Premium access: " + accessError.message);
-        return;
-      }
-      if (!access) {
-        setNotice("This is a Premium PDF. Please request access from the administrator or upgrade your membership.");
-        return;
-      }
-    }
     const { data, error } = await supabase.storage.from("medical-notes").createSignedUrl(note.file_path, 300);
     if (error) { setNotice(error.message); return; }
     window.open(data.signedUrl, "_blank", "noopener,noreferrer");
@@ -211,7 +167,8 @@ export default function App() {
 
   const isAdmin = profile?.role === "admin";
   return <div className="shell">
-    <aside className="sidebar">
+    {mobileMenuOpen && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setMobileMenuOpen(false)} />}
+    <aside className={mobileMenuOpen ? "sidebar mobile-open" : "sidebar"} onClick={e => { if (e.target.closest(".nav")) setMobileMenuOpen(false); }}>
       <div className="brand"><div className="brand-mark">H</div><div><b>HOLOS <span>MedEdu</span></b><small>SIMPLIFYING MEDICAL SCIENCES</small></div></div>
       <div className="nav-label">LEARNING</div>
       <button className={tab==="Dashboard"?"nav active":"nav"} onClick={()=>setTab("Dashboard")}><LayoutDashboard size={18}/> Dashboard</button>
@@ -220,8 +177,6 @@ export default function App() {
       <button className={tab==="Subjects"?"nav active":"nav"} onClick={()=>setTab("Subjects")}><BookOpen size={18}/> Subject Library</button>
       <button className={tab==="PDF Notes"?"nav active":"nav"} onClick={()=>setTab("PDF Notes")}><FileText size={18}/> PDF Notes</button>
       <button className={tab==="Progress"?"nav active":"nav"} onClick={()=>setTab("Progress")}><ClipboardList size={18}/> My Progress</button>
-      <button className={tab==="Revision Centre"?"nav active":"nav"} onClick={()=>setTab("Revision Centre")}><RotateCcw size={18}/> Revision Centre</button>
-      <button className={tab==="Bookmarks"?"nav active":"nav"} onClick={()=>setTab("Bookmarks")}><Bookmark size={18}/> Bookmarks</button>
       <button className={tab==="Study Planner"?"nav active":"nav"} onClick={()=>setTab("Study Planner")}><CalendarDays size={18}/> Study Planner</button>
       <button className={tab==="MCQ Practice"?"nav active":"nav"} onClick={()=>setTab("MCQ Practice")}><ClipboardList size={18}/> MCQ Practice</button>
       <button className={tab==="Exams"?"nav active":"nav"} onClick={()=>setTab("Exams")}><FileCheck size={18}/> Online Exams</button>
@@ -233,13 +188,13 @@ export default function App() {
       <div className="sidebar-bottom"><div className="user-chip"><div className="avatar">{(profile?.full_name || session.user.email || "S")[0].toUpperCase()}</div><div className="user-text"><b>{profile?.full_name || "Student"}</b><small>{isAdmin ? "Administrator" : "Student account"}</small></div></div><button className="nav logout" onClick={signOut}><LogOut size={17}/> Sign out</button></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><span className="eyebrow">MEDICAL LEARNING PLATFORM</span><h1>{tab}</h1></div><div className="top-actions"><span className="plan">FREE MEMBER</span><div className="avatar">{(profile?.full_name || "S")[0].toUpperCase()}</div></div></header>
+      <header className="topbar"><div className="topbar-title"><button type="button" className="mobile-menu-toggle" aria-label={mobileMenuOpen ? "Close menu" : "Open menu"} aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen(open => !open)}>{mobileMenuOpen ? <X size={22}/> : <Menu size={22}/>}</button><div><span className="eyebrow">MEDICAL LEARNING PLATFORM</span><h1>{tab}</h1></div></div><div className="top-actions"><span className="plan">FREE MEMBER</span><div className="avatar">{(profile?.full_name || "S")[0].toUpperCase()}</div></div></header>
       {notice && <div className="notice">{notice}<button onClick={()=>setNotice("")}>×</button></div>}
       {tab==="Profile" && <ProfilePage profile={profile} session={session} courses={courseOptions} onSaved={loadProfile} setNotice={setNotice}/>}
       {tab==="Announcements" && <AnnouncementsPage isAdmin={isAdmin} userId={session.user.id} setNotice={setNotice}/>}
-      {tab==="Dashboard" && <DashboardOverview profile={profile} notes={notes} chapters={chapters} completedChapterIds={completedChapterIds} userId={session.user.id} setTab={setTab} setSubject={setSubject} subjectNames={courseSubjects.map(item=>item.name)} courseName={courseOptions.find(c=>c.id===profile?.course_id)?.name || "Course not selected"}/> }
+      {tab==="Dashboard" && <DashboardOverview profile={profile} notes={notes} chapters={chapters} completedChapterIds={completedChapterIds} userId={session.user.id} setTab={setTab} setSubject={setSubject} subjectNames={courseSubjects.map(item=>item.name)}/ >}
       {tab==="Subjects" && <>
-        {!profile?.course_id ? <div className="empty"><b>Select your course first</b><p>Open My Profile and choose your course and academic year to view the correct syllabus.</p><button className="primary" onClick={()=>setTab("Profile")}>Open My Profile</button></div> : subjectsLoading ? <div className="empty">Loading course subjects...</div> : courseSubjects.length===0 ? <div className="empty"><b>No subjects added for this course yet</b><p>Your administrator needs to add subjects for {courseOptions.find(c=>c.id===profile.course_id)?.name || "your course"}.</p></div> : <CourseSubjectLibrary courseSubjects={courseSubjects} selectedSubject={subject} setSelectedSubject={setSubject} chapters={chapters} notes={notes} completedChapterIds={completedChapterIds} onToggleChapter={toggleChapterProgress} savingId={progressSaving} openNote={openNote} bookmarks={bookmarks} onToggleBookmark={toggleBookmark} revisionChapterIds={revisionChapterIds} onToggleRevision={toggleRevision}/ >}
+        {!profile?.course_id ? <div className="empty"><b>Select your course first</b><p>Open My Profile and choose your course and academic year to view the correct syllabus.</p><button className="primary" onClick={()=>setTab("Profile")}>Open My Profile</button></div> : subjectsLoading ? <div className="empty">Loading course subjects...</div> : courseSubjects.length===0 ? <div className="empty"><b>No subjects added for this course yet</b><p>Your administrator needs to add subjects for {courseOptions.find(c=>c.id===profile.course_id)?.name || "your course"}.</p></div> : <><div className="subject-tabs">{courseSubjects.map(item=><button className={subject===item.name?"selected":""} onClick={()=>setSubject(item.name)} key={item.id}>{item.name}</button>)}</div><div className="content-heading"><div><h2>{subject}</h2><p>Published study resources for this subject.</p></div><span className="count">{notes.filter(n=>n.chapters?.subjects?.name===subject).length} notes</span></div><NotesList notes={notes.filter(n=>n.chapters?.subjects?.name===subject)} openNote={openNote}/></>}
       </>}
       {tab==="PDF Notes" && <>
         <div className="content-heading"><div><h2>PDF Notes Library</h2><p>Search and filter published study materials across all subjects.</p></div><span className="count">{notes.filter(n=>{const q=search.trim().toLowerCase();const sub=n.chapters?.subjects?.name||"";const ch=n.chapters?.title||"";return (!q||n.title.toLowerCase().includes(q)||sub.toLowerCase().includes(q)||ch.toLowerCase().includes(q)||(n.description||"").toLowerCase().includes(q))&&(notesSubjectFilter==="All subjects"||sub===notesSubjectFilter)&&(notesChapterFilter==="All chapters"||ch===notesChapterFilter)}).length} results</span></div>
@@ -252,14 +207,12 @@ export default function App() {
         <NotesList notes={notes.filter(n=>{const q=search.trim().toLowerCase();const sub=n.chapters?.subjects?.name||"";const ch=n.chapters?.title||"";return (!q||n.title.toLowerCase().includes(q)||sub.toLowerCase().includes(q)||ch.toLowerCase().includes(q)||(n.description||"").toLowerCase().includes(q))&&(notesSubjectFilter==="All subjects"||sub===notesSubjectFilter)&&(notesChapterFilter==="All chapters"||ch===notesChapterFilter)})} openNote={openNote}/>
         <style>{`.notes-filter-panel{display:grid;grid-template-columns:minmax(220px,2fr) minmax(150px,1fr) minmax(150px,1fr) auto;gap:12px;align-items:end;background:#fff;border:1px solid #e5eaf2;border-radius:14px;padding:16px;margin:16px 0 20px}.notes-filter-panel label{display:flex;flex-direction:column;gap:7px;color:#526176;font-size:13px;font-weight:600}.notes-filter-panel input,.notes-filter-panel select{box-sizing:border-box;width:100%;min-width:0;height:43px;border:1px solid #d8e1ec;border-radius:9px;background:#fff;padding:0 12px;color:#26364b;font:inherit}.notes-filter-panel .notes-search{position:relative;display:flex;flex-direction:row;align-items:center;gap:8px;height:43px;border:1px solid #d8e1ec;border-radius:9px;padding:0 11px;color:#718096}.notes-filter-panel .notes-search input{border:0;padding:0;outline:none}.notes-filter-panel button{height:43px;white-space:nowrap}@media(max-width:850px){.notes-filter-panel{grid-template-columns:1fr 1fr}.notes-filter-panel .notes-search{grid-column:1/-1}}@media(max-width:520px){.notes-filter-panel{grid-template-columns:1fr}.notes-filter-panel .notes-search{grid-column:auto}}`}</style>
       </>}
-      {tab==="Revision Centre" && <LearningCollection title="Revision Centre" description="Chapters you have marked for revision." emptyText="No chapters added for revision yet. Open Subject Library and select Add to revision." chapters={chapters.filter(ch=>revisionChapterIds.includes(ch.id))} notes={[]} onRemove={toggleRevision} actionLabel="Remove"/>}
-      {tab==="Bookmarks" && <LearningCollection title="Your Bookmarks" description="Saved chapters and PDF notes for quick access." emptyText="No bookmarks yet. Save a chapter or PDF from Subject Library." chapters={chapters.filter(ch=>bookmarks.chapters.includes(ch.id))} notes={notes.filter(n=>bookmarks.notes.includes(n.id))} onRemove={(type,id)=>toggleBookmark(type,id)} openNote={openNote} actionLabel="Remove"/>}
-      {tab==="Progress" && <ProgressTracker chapters={chapters} completedChapterIds={completedChapterIds} loading={progressLoading} savingId={progressSaving} onToggle={toggleChapterProgress} onRefresh={()=>loadStudyProgress(profile?.course_id, profile?.academic_year)} subjectNames={courseSubjects.map(item=>item.name)}/>}
+      {tab==="Progress" && <ProgressTracker chapters={chapters} completedChapterIds={completedChapterIds} loading={progressLoading} savingId={progressSaving} onToggle={toggleChapterProgress} onRefresh={()=>loadStudyProgress(profile?.course_id)} subjectNames={courseSubjects.map(item=>item.name)}/>}
       {tab==="Study Planner" && <StudyPlanner userId={session.user.id} setNotice={setNotice}/> }
       {tab==="MCQ Practice" && <MCQPractice userId={session.user.id} courseId={profile?.course_id} courseSubjects={courseSubjects}/>}
       {tab==="Exams" && <ExamCenter userId={session.user.id} courseId={profile?.course_id}/>}
       {tab==="Performance" && <PerformanceDashboard userId={session.user.id} completedChapterIds={completedChapterIds} chapters={chapters}/>}
-      {tab==="Admin" && isAdmin && <AdminPanel userId={session.user.id} courseId={profile?.course_id} courseOptions={courseOptions} onUploaded={()=>loadNotes(profile?.course_id, profile?.academic_year)} setNotice={setNotice}/>} 
+      {tab==="Admin" && isAdmin && <AdminPanel userId={session.user.id} courseId={profile?.course_id} onUploaded={loadNotes} setNotice={setNotice}/>} 
       {tab==="Student Performance" && isAdmin && <AdminStudentPerformance/>}
       {tab==="Exam Management" && isAdmin && <AdminExamManagement userId={session.user.id} courseId={profile?.course_id}/>}
     </main>
@@ -269,7 +222,7 @@ export default function App() {
 
 
 
-function DashboardOverview({profile,notes,chapters,completedChapterIds,userId,setTab,setSubject,subjectNames=[],courseName=""}) {
+function DashboardOverview({profile,notes,chapters,completedChapterIds,userId,setTab,setSubject,subjectNames=[]}) {
   const [mcqCount,setMcqCount]=useState(0);
   const [mcqAccuracy,setMcqAccuracy]=useState(0);
   const [examAverage,setExamAverage]=useState(null);
@@ -319,12 +272,7 @@ function DashboardOverview({profile,notes,chapters,completedChapterIds,userId,se
     return()=>{active=false;};
   },[userId]);
 
-  const pct=chapters.length?Math.round(completedChapterIds.filter(id=>chapters.some(ch=>ch.id===id)).length/chapters.length*100):0;
-  const subjectProgress=subjectNames.map(name=>{
-    const subjectChapters=chapters.filter(ch=>ch.subjects?.name===name);
-    const done=subjectChapters.filter(ch=>completedChapterIds.includes(ch.id)).length;
-    return {name,total:subjectChapters.length,done,pct:subjectChapters.length?Math.round(done/subjectChapters.length*100):0};
-  });
+  const pct=chapters.length?Math.round(completedChapterIds.length/chapters.length*100):0;
   const dayKey=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   const today=new Date();
   const todayKey=dayKey(today);
@@ -346,7 +294,7 @@ function DashboardOverview({profile,notes,chapters,completedChapterIds,userId,se
   ];
   return <div className="dashboard-v2">
     <style>{`.dashboard-v2 .welcome{margin-bottom:22px}.dashboard-v2 .analytics-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0 24px}.dashboard-v2 .metric{background:#fff;border:1px solid #e5eaf2;border-radius:14px;padding:16px;min-width:0;cursor:pointer;text-align:left;color:#26364b}.dashboard-v2 .metric:hover{border-color:#9bb5d5;transform:translateY(-1px)}.dashboard-v2 .metric-icon{font-size:22px}.dashboard-v2 .metric strong{display:block;font-size:25px;margin:10px 0 4px;color:#102b50}.dashboard-v2 .metric span{display:block;font-size:12px;color:#718096}.dashboard-v2 .dashboard-columns{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;margin-top:18px}.dashboard-v2 .dash-panel{background:#fff;border:1px solid #e5eaf2;border-radius:14px;padding:18px;min-width:0}.dashboard-v2 .dash-panel h3{margin:0 0 14px;color:#183454}.dashboard-v2 .notice-row{padding:12px 0;border-top:1px solid #edf0f5}.dashboard-v2 .notice-row:first-of-type{border-top:0}.dashboard-v2 .notice-row p{margin:5px 0;color:#526176;line-height:1.45;font-size:13px}.dashboard-v2 .notice-row small{color:#8290a3}.dashboard-v2 .subject-grid{margin-bottom:18px}@media(max-width:1100px){.dashboard-v2 .analytics-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:700px){.dashboard-v2 .analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-v2 .dashboard-columns{grid-template-columns:1fr}}`}</style>
-    <section className="welcome"><div><span className="eyebrow light">WELCOME TO HOLOS MEDEDU</span><h2>Learn smarter.<br/>Build stronger foundations.</h2><p>{profile?.full_name?`Welcome back, ${profile.full_name}.`:"Your medical sciences learning space starts here."}</p><div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0 16px"}}><span className="count">{courseName}</span><span className="count">{profile?.academic_year || "Academic year not selected"}</span></div><button className="primary" onClick={()=>setTab("Subjects")}>Explore subjects</button></div><div className="welcome-icon"><GraduationCap size={92}/></div></section>
+    <section className="welcome"><div><span className="eyebrow light">WELCOME TO HOLOS MEDEDU</span><h2>Learn smarter.<br/>Build stronger foundations.</h2><p>{profile?.full_name?`Welcome back, ${profile.full_name}.`:"Your medical sciences learning space starts here."}</p><button className="primary" onClick={()=>setTab("Subjects")}>Explore subjects</button></div><div className="welcome-icon"><GraduationCap size={92}/></div></section>
     <h2 className="section-title">Your learning overview</h2>
     <div className="analytics-grid">{cards.map(c=><button className="metric" key={c.label} onClick={c.action}><div className="metric-icon">{c.icon}</div><strong>{c.value}</strong><b>{c.label}</b><span>{c.sub}</span></button>)}</div>
     <section className="dash-panel streak-panel" style={{marginBottom:20}}>
@@ -357,8 +305,8 @@ function DashboardOverview({profile,notes,chapters,completedChapterIds,userId,se
       <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gap:10,marginTop:18}}>{weekDays.map(d=>{const active=activeSet.has(dayKey(d));return <div key={dayKey(d)} style={{textAlign:"center"}}><small className="muted">{d.toLocaleDateString(undefined,{weekday:"short"})}</small><div title={active?"Study activity recorded":"No activity recorded"} style={{margin:"7px auto 0",width:30,height:30,borderRadius:9,display:"grid",placeItems:"center",background:active?"#d8f3e5":"#eef2f7",color:active?"#18794e":"#8793a4",fontWeight:700}}>{active?"✓":d.getDate()}</div></div>})}</div>
       <small className="muted" style={{display:"block",marginTop:12}}>Activity is based on completed chapters, MCQ tests and submitted exams. Opening the app alone does not count.</small>
     </section>
-    <h2 className="section-title">Your subject-wise progress</h2>
-    {subjectNames.length===0 ? <div className="dash-panel"><p className="muted">No subjects are assigned to your course and academic year yet. Please check My Profile or contact the administrator.</p><button className="secondary" onClick={()=>setTab("Profile")}>Check my profile</button></div> : <div className="subject-grid">{subjectProgress.map((item,i)=><button className="subject-card" key={item.name} onClick={()=>{setSubject(item.name);setTab("Subjects")}}><div className={"subject-icon tone"+i}>{["✳","♥","⚛","◉","▦"][i%5]}</div><b>{item.name}</b><small>{item.done} of {item.total} chapters · {item.pct}% complete</small><div style={{height:7,background:"#e8edf4",borderRadius:10,overflow:"hidden",marginTop:10}}><div style={{width:`${item.pct}%`,height:"100%",background:"#2563a6",borderRadius:10}}/></div><small>Open subject <span>→</span></small></button>)}</div>}
+    <h2 className="section-title">Your subject library</h2>
+    <div className="subject-grid">{subjectNames.map((s,i)=><button className="subject-card" key={s} onClick={()=>{setSubject(s);setTab("Subjects")}}><div className={"subject-icon tone"+i}>{["✳","♥","⚛","◉","▦"][i%5]}</div><b>{s}</b><small>Open learning materials <span>→</span></small></button>)}</div>
     <div className="dashboard-columns">
       <section className="dash-panel"><h3>Latest announcements</h3>{announcements.length===0?<p className="muted">No published announcements yet.</p>:announcements.map(a=><article className="notice-row" key={a.id}><b>{a.is_important?"⭐ ":""}{a.title}</b><p>{a.message.length>150?a.message.slice(0,150)+"…":a.message}</p><small>{new Date(a.created_at).toLocaleDateString()}</small></article>)}<button className="secondary" style={{marginTop:10}} onClick={()=>setTab("Announcements")}>View all announcements</button></section>
       <section className="dash-panel"><h3>Continue your learning</h3><p className="muted">Pick up where you left off and keep your syllabus moving.</p><button className="primary" onClick={()=>setTab("Progress")}>Continue study progress</button><div style={{marginTop:18}}><b>Overall completion</b><div style={{height:9,background:"#e8edf4",borderRadius:10,overflow:"hidden",marginTop:8}}><div style={{width:`${pct}%`,height:"100%",background:"#2563a6",borderRadius:10}}/></div><small className="muted">{completedChapterIds.length} of {chapters.length} chapters completed · {pct}%</small></div><div style={{marginTop:14}}><b>Recent learning activity</b><p className="muted">{lastActivity?`Last test activity: ${new Date(lastActivity).toLocaleDateString()}`:"Complete a practice test to start building your activity history."}</p></div></section>
@@ -538,61 +486,13 @@ function ProgressTracker({chapters,completedChapterIds,loading,savingId,onToggle
   </section>;
 }
 
-
-function CourseSubjectLibrary({courseSubjects,selectedSubject,setSelectedSubject,chapters,notes,completedChapterIds,onToggleChapter,savingId,openNote,bookmarks={chapters:[],notes:[]},onToggleBookmark=()=>{},revisionChapterIds=[],onToggleRevision=()=>{}}) {
-  const activeSubject = courseSubjects.find(item=>item.name===selectedSubject) || courseSubjects[0];
-  const subjectChapters = chapters.filter(chapter=>chapter.subject_id===activeSubject?.id);
-  const completed = subjectChapters.filter(chapter=>completedChapterIds.includes(chapter.id)).length;
-  const percent = subjectChapters.length ? Math.round(completed/subjectChapters.length*100) : 0;
-  return <section>
-    <div className="subject-tabs">{courseSubjects.map(item=><button className={activeSubject?.id===item.id?"selected":""} onClick={()=>setSelectedSubject(item.name)} key={item.id}>{item.name}</button>)}</div>
-    <div className="content-heading"><div><h2>{activeSubject?.name}</h2><p>Explore chapters, study PDFs and track your learning.</p></div><span className="count">{subjectChapters.length} chapters</span></div>
-    <div style={{background:"#fff",border:"1px solid #e5eaf2",borderRadius:14,padding:18,marginBottom:18}}>
-      <div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"center",flexWrap:"wrap"}}><div><b>Subject completion</b><p className="muted" style={{margin:"5px 0 0"}}>{completed} of {subjectChapters.length} chapters completed</p></div><strong style={{fontSize:24,color:"#2765a8"}}>{percent}%</strong></div>
-      <div style={{height:9,background:"#edf1f7",borderRadius:20,overflow:"hidden",marginTop:12}}><div style={{height:"100%",width:`${percent}%`,background:"#2765a8",transition:"width .2s"}}/></div>
-    </div>
-    {!subjectChapters.length ? <div className="empty"><BookOpen size={30}/><b>No chapters added yet</b><p>Chapter content for this subject will appear here when the administrator adds it.</p></div> : <div style={{display:"grid",gap:14}}>
-      {subjectChapters.map((chapter,index)=>{
-        const chapterNotes=notes.filter(note=>note.chapter_id===chapter.id);
-        const done=completedChapterIds.includes(chapter.id);
-        return <article key={chapter.id} style={{background:"#fff",border:"1px solid #e5eaf2",borderRadius:14,padding:17}}>
-          <div style={{display:"flex",alignItems:"flex-start",gap:12}}>
-            <div style={{width:34,height:34,flexShrink:0,borderRadius:10,background:"#edf4fc",color:"#2765a8",display:"grid",placeItems:"center",fontWeight:700}}>{index+1}</div>
-            <div style={{flex:1,minWidth:0}}><h3 style={{margin:"2px 0 5px"}}>{chapter.title}</h3><small className="muted">{chapterNotes.length} published {chapterNotes.length===1?"resource":"resources"}</small></div>
-            <div style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"center",justifyContent:"flex-end"}}>
-              <button className="secondary" onClick={()=>onToggleBookmark("chapters",chapter.id)}><Bookmark size={14}/> {bookmarks.chapters.includes(chapter.id)?"Saved":"Bookmark"}</button>
-              <button className="secondary" onClick={()=>onToggleRevision(chapter.id)}><RotateCcw size={14}/> {revisionChapterIds.includes(chapter.id)?"In revision":"Add to revision"}</button>
-              <label style={{display:"flex",alignItems:"center",gap:7,fontSize:13,whiteSpace:"nowrap",cursor:"pointer",color:done?"#16804a":"#526176"}}><input type="checkbox" checked={done} disabled={savingId===chapter.id} onChange={()=>onToggleChapter(chapter.id)}/>{savingId===chapter.id?"Saving…":done?"Completed":"Mark done"}</label>
-            </div>
-          </div>
-          {chapterNotes.length>0 ? <div style={{display:"grid",gap:8,marginTop:14}}>{chapterNotes.map(note=><div key={note.id} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",background:"#f8fafc",borderRadius:9}}><FileText size={18} color="#2765a8"/><div style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:14}}>{note.title}</b><small className="muted">{note.is_premium?"Premium PDF":"Study PDF"}</small></div><button className="secondary" onClick={()=>onToggleBookmark("notes",note.id)}><Bookmark size={14}/> {bookmarks.notes.includes(note.id)?"Saved":"Save"}</button><button className="secondary" onClick={()=>openNote(note)}>Read PDF ↗</button></div>)}</div> : <p className="muted" style={{margin:"14px 0 0"}}>No published PDFs for this chapter yet.</p>}
-        </article>;
-      })}
-    </div>}
-  </section>;
-}
-
-function LearningCollection({title,description,emptyText,chapters=[],notes=[],onRemove,openNote,actionLabel="Remove"}) {
-  if (!chapters.length && !notes.length) return <section><div className="content-heading"><div><h2>{title}</h2><p>{description}</p></div></div><div className="empty"><Bookmark size={30}/><b>{emptyText}</b></div></section>;
-  return <section><div className="content-heading"><div><h2>{title}</h2><p>{description}</p></div><span className="count">{chapters.length+notes.length} saved</span></div><div style={{display:"grid",gap:12}}>
-    {chapters.map(ch=><article key={ch.id} style={{background:"#fff",border:"1px solid #e5eaf2",borderRadius:12,padding:16,display:"flex",gap:12,alignItems:"center"}}><BookOpen color="#2765a8"/><div style={{flex:1}}><b>{ch.title}</b><p className="muted" style={{margin:"4px 0 0"}}>{ch.subjects?.name || "Chapter"}</p></div><button className="secondary" onClick={()=>onRemove(ch.id)}> {actionLabel}</button></article>)}
-    {notes.map(n=><article key={n.id} style={{background:"#fff",border:"1px solid #e5eaf2",borderRadius:12,padding:16,display:"flex",gap:12,alignItems:"center"}}><FileText color="#2765a8"/><div style={{flex:1}}><b>{n.title}</b><p className="muted" style={{margin:"4px 0 0"}}>{n.chapters?.title || "PDF note"}</p></div><button className="secondary" onClick={()=>openNote(n)}>Read PDF</button><button className="secondary" onClick={()=>onRemove("notes",n.id)}>{actionLabel}</button></article>)}
-  </div></section>;
-}
-
 function NotesList({notes,openNote}) {
   if (!notes.length) return <div className="empty"><FileText size={32}/><b>No published notes yet</b><p>When an administrator publishes PDF notes, they will appear here.</p></div>;
   return <div className="notes-grid">{notes.map(n=><div className="note-card" key={n.id}><div className="pdf-icon"><FileText size={23}/></div><div className="note-copy"><b>{n.title}</b><small>{n.chapters?.title || "Study note"}</small><p>{n.description || "PDF study material"}</p></div><button onClick={()=>openNote(n)}>Read PDF ↗</button></div>)}</div>;
 }
 function EmptyState({title,text}) { return <div className="empty large"><ClipboardList size={38}/><h2>{title}</h2><p>{text}</p><span className="coming">CONTENT MODULE — IN DEVELOPMENT</span></div>; }
-function AdminPanel({userId,courseId,courseOptions=[],onUploaded,setNotice}) {
+function AdminPanel({userId,courseId,onUploaded,setNotice}) {
   const [subjects,setSubjects] = useState([]);
-  const [managedCourseId,setManagedCourseId] = useState(courseId || "");
-  const [managedAcademicYear,setManagedAcademicYear] = useState("3rd Year");
-  useEffect(() => { if (courseId && !managedCourseId) setManagedCourseId(courseId); }, [courseId,managedCourseId]);
-  const [newSubjectName,setNewSubjectName] = useState("");
-  const [editingSubjectId,setEditingSubjectId] = useState("");
-  const [subjectSaving,setSubjectSaving] = useState(false);
   const [chapters,setChapters] = useState([]);
   const [subjectId,setSubjectId] = useState("");
   const [chapterId,setChapterId] = useState("");
@@ -639,12 +539,14 @@ function AdminPanel({userId,courseId,courseOptions=[],onUploaded,setNotice}) {
       return;
     }
     setMcqSaving(true);
-    const {data, error} = await supabase.rpc("admin_create_mcq", {
-      p_subject_id: mcqSubjectId,
-      p_question: mcqQuestion.trim(),
-      p_options: mcqOptions.map(option => option.trim()),
-      p_correct_option: Number(mcqCorrect),
-      p_explanation: mcqExplanation.trim() || null
+    const {error} = await supabase.from("mcqs").insert({
+      subject_id: mcqSubjectId,
+      question: mcqQuestion.trim(),
+      options: mcqOptions.map(option=>option.trim()),
+      correct_option: Number(mcqCorrect),
+      explanation: mcqExplanation.trim() || null,
+      is_published: true,
+      created_by: userId
     });
     if (error) setNotice("Add MCQ failed: " + error.message);
     else {
@@ -671,12 +573,12 @@ function AdminPanel({userId,courseId,courseOptions=[],onUploaded,setNotice}) {
   async function loadAdminNotes() {
     setNotesLoading(true);
     const {data,error} = await supabase.from("notes")
-      .select("id,title,description,file_path,is_premium,is_published,created_at,chapters(title,subjects(name,course_id))")
+      .select("id,title,description,file_path,is_premium,is_published,created_at,chapters(title,subjects(name))")
       .order("created_at",{ascending:false});
     if (error) {
       setNotice("Manage PDFs error: " + error.message);
     } else {
-      setAdminNotes((data || []).filter(note => note.chapters?.subjects?.course_id === managedCourseId));
+      setAdminNotes(data || []);
     }
     setNotesLoading(false);
   }
@@ -763,108 +665,36 @@ function AdminPanel({userId,courseId,courseOptions=[],onUploaded,setNotice}) {
     await onUploaded();
   }
 
-  async function previewNote(note) {
-    const { data, error } = await supabase.storage.from("medical-notes").createSignedUrl(note.file_path, 300);
-    if (error) { setNotice("PDF preview failed: " + error.message); return; }
-    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
-  }
-
   async function deleteNote(note) {
     const confirmed = window.confirm(`Delete "${note.title}" permanently? This will delete its PDF file too.`);
     if (!confirmed) return;
-    const {error:rowError} = await supabase.from("notes").delete().eq("id",note.id);
-    if (rowError) { setNotice("PDF record delete failed: " + rowError.message); return; }
     const {error:storageError} = await supabase.storage.from("medical-notes").remove([note.file_path]);
-    if (storageError) {
-      setNotice("PDF record deleted, but the storage file could not be removed: " + storageError.message + ". Please remove the orphaned file from Storage.");
-    } else {
-      setNotice("PDF and its record deleted.");
-    }
+    if (storageError) { setNotice("PDF file delete failed: " + storageError.message); return; }
+    const {error:rowError} = await supabase.from("notes").delete().eq("id",note.id);
+    if (rowError) { setNotice("File was removed, but database row delete failed: " + rowError.message); return; }
+    setNotice("PDF and its record deleted.");
     await loadAdminNotes();
     await onUploaded();
   }
 
   useEffect(() => {
     async function loadSubjects() {
-      if (!managedCourseId || !managedAcademicYear) {
+      if (!courseId) {
         setSubjects([]);
         setSubjectId("");
         setChapterManagerSubject("");
         return;
       }
-      const {data,error} = await supabase.from("subjects").select("id,name,is_active").eq("course_id",managedCourseId).eq("academic_year",managedAcademicYear).order("name");
+      const {data,error} = await supabase.from("subjects").select("id,name").eq("course_id",courseId).order("name");
       if (error) { setNotice("Subjects load error: " + error.message); return; }
       setSubjects(data || []);
       const anatomy = (data || []).find(s => s.name === "Anatomy");
       const firstSubjectId = anatomy?.id || data?.[0]?.id || "";
       setSubjectId(firstSubjectId);
       setChapterManagerSubject(firstSubjectId);
-      setMcqSubjectId(firstSubjectId);
     }
     loadSubjects();
-  }, [managedCourseId,managedAcademicYear]);
-
-  async function saveSubject(e) {
-    e.preventDefault();
-    const cleanName = newSubjectName.trim();
-    if (!managedCourseId || !managedAcademicYear) { setNotice("Select a course and academic year first."); return; }
-    if (!cleanName) { setNotice("Enter a subject name."); return; }
-    setSubjectSaving(true);
-    // subjects.slug is NOT NULL; generate a stable, course-scoped slug on save.
-    const baseSlug = cleanName.toLowerCase()
-      .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "subject";
-    const subjectSlug = `${baseSlug}-${String(managedCourseId).slice(0, 8)}`;
-    const result = editingSubjectId
-      ? await supabase.from("subjects").update({ name: cleanName, slug: subjectSlug, academic_year: managedAcademicYear }).eq("id", editingSubjectId).eq("course_id", managedCourseId)
-      : await supabase.from("subjects").insert({ name: cleanName, slug: subjectSlug, course_id: managedCourseId, academic_year: managedAcademicYear, is_active: true });
-    if (result.error) {
-      setNotice("Subject save failed: " + result.error.message);
-    } else {
-      setNotice(editingSubjectId ? "Subject updated." : "Subject added.");
-      setNewSubjectName("");
-      setEditingSubjectId("");
-      await reloadCourseSubjects();
-    }
-    setSubjectSaving(false);
-  }
-
-  async function reloadCourseSubjects() {
-    if (!managedCourseId || !managedAcademicYear) return;
-    const { data, error } = await supabase.from("subjects")
-      .select("id,name,is_active").eq("course_id", managedCourseId).eq("academic_year", managedAcademicYear).order("name");
-    if (error) { setNotice("Subjects refresh error: " + error.message); return; }
-    setSubjects(data || []);
-    if (!(data || []).some(item => item.id === subjectId)) {
-      const nextId = data?.[0]?.id || "";
-      setSubjectId(nextId);
-      setChapterManagerSubject(nextId);
-      setMcqSubjectId(nextId);
-    }
-  }
-
-  async function toggleSubjectActive(item) {
-    const { error } = await supabase.from("subjects")
-      .update({ is_active: item.is_active === false }).eq("id", item.id).eq("course_id", managedCourseId);
-    if (error) setNotice("Subject status update failed: " + error.message);
-    else { setNotice(item.is_active === false ? "Subject activated." : "Subject hidden from students."); await reloadCourseSubjects(); }
-  }
-
-  async function deleteSubject(item) {
-    const [{ count: chapterCount, error: chapterError }, { count: mcqCount, error: mcqError }] = await Promise.all([
-      supabase.from("chapters").select("id", { count: "exact", head: true }).eq("subject_id", item.id),
-      supabase.from("mcqs").select("id", { count: "exact", head: true }).eq("subject_id", item.id)
-    ]);
-    if (chapterError || mcqError) { setNotice("Could not check subject dependencies: " + (chapterError?.message || mcqError?.message)); return; }
-    if ((chapterCount || 0) > 0 || (mcqCount || 0) > 0) {
-      setNotice(`Cannot delete ${item.name}: it has ${chapterCount || 0} chapter(s) and ${mcqCount || 0} MCQ(s). Hide it instead to preserve student data.`);
-      return;
-    }
-    if (!window.confirm(`Delete subject "${item.name}"? This subject has no chapters or MCQs.`)) return;
-    const { error } = await supabase.from("subjects").delete().eq("id", item.id).eq("course_id", managedCourseId);
-    if (error) setNotice("Subject delete failed: " + error.message);
-    else { setNotice("Subject deleted."); await reloadCourseSubjects(); }
-  }
+  }, [courseId]);
 
   useEffect(() => {
     if (!subjectId) { setChapters([]); setChapterId(""); return; }
@@ -898,8 +728,6 @@ function AdminPanel({userId,courseId,courseOptions=[],onUploaded,setNotice}) {
       setNotice("Select a subject and enter a chapter name.");
       return;
     }
-    const duplicate = chapterManagerRows.some(item => item.title.trim().toLowerCase() === newChapterTitle.trim().toLowerCase());
-    if (duplicate) { setNotice("This chapter already exists for the selected subject."); return; }
     setChapterSaving(true);
     const nextOrder = chapterManagerRows.reduce((max, item) => Math.max(max, Number(item.sort_order) || 0), 0) + 1;
     const { error } = await supabase.from("chapters").insert({
@@ -952,8 +780,6 @@ function AdminPanel({userId,courseId,courseOptions=[],onUploaded,setNotice}) {
     const nextTitle = window.prompt("Edit chapter name:", chapter.title);
     if (nextTitle === null) return;
     if (!nextTitle.trim()) { setNotice("Chapter name cannot be empty."); return; }
-    const duplicate = chapterManagerRows.some(item => item.id !== chapter.id && item.title.trim().toLowerCase() === nextTitle.trim().toLowerCase());
-    if (duplicate) { setNotice("Another chapter with this name already exists for the selected subject."); return; }
     const { error } = await supabase.from("chapters")
       .update({ title: nextTitle.trim() }).eq("id", chapter.id);
     if (error) setNotice("Rename chapter failed: " + error.message);
@@ -985,6 +811,7 @@ function AdminPanel({userId,courseId,courseOptions=[],onUploaded,setNotice}) {
       setNotice("Chapter deleted successfully.");
       await loadChapterManagerRows();
       await loadStudyChaptersForUpload();
+      await loadStudyProgress();
     } catch (error) {
       setNotice("Delete chapter failed: " + (error.message || "Please try again."));
     } finally {
@@ -1030,39 +857,6 @@ function AdminPanel({userId,courseId,courseOptions=[],onUploaded,setNotice}) {
   const label={display:"block",fontWeight:600,fontSize:13,marginBottom:16,color:"#24324a"};
   return <section className="admin-panel">
     <div className="admin-head"><ShieldCheck size={30}/><div><h2>Admin workspace</h2><p>Upload and publish PDF study materials</p></div></div>
-    <div style={{maxWidth:680,background:"#fff",padding:22,borderRadius:14,border:"1px solid #e5eaf2",marginTop:20}}>
-      <h3 style={{marginTop:0}}>Subject Management</h3>
-      <p style={{fontSize:13,color:"#718096",marginTop:-8}}>Manage subjects for your selected course. Existing chapters, notes and progress are preserved.</p>
-      {!managedCourseId ? <p className="muted">Select a course to manage subjects.</p> : <>
-        <label style={label}>Course
-          <select style={field} value={managedCourseId} onChange={e=>{setManagedCourseId(e.target.value);setEditingSubjectId("");setNewSubjectName("");}}>
-            <option value="">Select course</option>{courseOptions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </label>
-        <label style={label}>Academic Year
-          <select style={field} value={managedAcademicYear} onChange={e=>{setManagedAcademicYear(e.target.value);setEditingSubjectId("");setNewSubjectName("");}}>
-            {ACADEMIC_YEARS.map(y=><option key={y} value={y}>{y}</option>)}
-          </select>
-        </label>
-        <form onSubmit={saveSubject} style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginBottom:16}}>
-          <input style={{...field,flex:"1 1 240px",marginTop:0}} value={newSubjectName} onChange={e=>setNewSubjectName(e.target.value)} placeholder="Enter subject name" required/>
-          <button className="primary" type="submit" disabled={subjectSaving}>{subjectSaving ? "Saving..." : editingSubjectId ? "Update Subject" : "Add Subject"}</button>
-          {editingSubjectId && <button type="button" className="secondary" onClick={()=>{setEditingSubjectId("");setNewSubjectName("");}}>Cancel</button>}
-        </form>
-        {subjects.length===0 ? <p className="muted">No subjects configured for this course yet.</p> :
-          <div style={{display:"grid",gap:8}}>
-            {subjects.map(item=><div key={item.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",border:"1px solid #edf0f5",borderRadius:9,padding:"10px 12px"}}>
-              <div><b>{item.name}</b><small style={{display:"block",color:item.is_active===false?"#a45b18":"#18794e"}}>{item.is_active===false?"Hidden":"Active"}</small></div>
-              <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                <button type="button" onClick={()=>{setEditingSubjectId(item.id);setNewSubjectName(item.name);}}>Edit</button>
-                <button type="button" onClick={()=>toggleSubjectActive(item)}>{item.is_active===false?"Activate":"Hide"}</button>
-                <button type="button" onClick={()=>deleteSubject(item)} style={{color:"#b42318"}}>Delete</button>
-              </div>
-            </div>)}
-          </div>}
-      </>}
-    </div>
-
     <form onSubmit={handleUpload} style={{maxWidth:680,background:"#fff",padding:22,borderRadius:14,border:"1px solid #e5eaf2",marginTop:20}}>
       <h3 style={{marginTop:0,marginBottom:18}}>Upload new PDF</h3>
       <label style={label}>Subject
@@ -1086,7 +880,6 @@ function AdminPanel({userId,courseId,courseOptions=[],onUploaded,setNotice}) {
       </label>
       <label style={label}>Choose PDF (maximum 20 MB)
         <input id="holos-pdf-file" style={field} type="file" accept="application/pdf,.pdf" onChange={e=>setFile(e.target.files?.[0] || null)} required/>
-        {file && <small style={{display:"block",marginTop:7,color:"#526176"}}>Selected: {file.name} · {(file.size/1024/1024).toFixed(2)} MB</small>}
       </label>
       <div style={{display:"flex",gap:22,flexWrap:"wrap",marginBottom:20}}>
         <label style={{display:"flex",alignItems:"center",gap:8,fontSize:14}}><input type="checkbox" checked={premium} onChange={e=>setPremium(e.target.checked)}/> Premium note</label>
@@ -1152,7 +945,6 @@ function AdminPanel({userId,courseId,courseOptions=[],onUploaded,setNotice}) {
               </span>
             </div>
             <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:12}}>
-              <button type="button" onClick={()=>previewNote(note)}>Preview PDF</button>
               <button type="button" onClick={()=>editNote(note)}>Edit details</button>
               <button type="button" onClick={()=>togglePublished(note)}>{note.is_published ? "Unpublish" : "Publish"}</button>
               <button type="button" onClick={()=>togglePremium(note)}>{note.is_premium ? "Make Free" : "Make Premium"}</button>
@@ -1246,12 +1038,6 @@ function MCQPractice({userId,courseId,courseSubjects=[]}) {
   const [loading,setLoading] = useState(false);
   const [notice,setNotice] = useState("");
   const [questionLimit,setQuestionLimit] = useState("10");
-  const [testMode,setTestMode] = useState("exam");
-  const [practiceRevealed,setPracticeRevealed] = useState(false);
-  const [practiceFeedback,setPracticeFeedback] = useState({});
-  const [serverResult,setServerResult] = useState(null);
-  const [checkingAnswer,setCheckingAnswer] = useState(false);
-  const [submittingTest,setSubmittingTest] = useState(false);
   const [testQuestions,setTestQuestions] = useState([]);
   const [answers,setAnswers] = useState({});
   const [index,setIndex] = useState(0);
@@ -1298,7 +1084,7 @@ function MCQPractice({userId,courseId,courseSubjects=[]}) {
   }, [subject,courseId]);
 
   useEffect(() => {
-    if (testState !== "running" || testMode !== "exam") return;
+    if (testState !== "running") return;
     const timer = window.setInterval(() => {
       setSecondsLeft(value => {
         if (value <= 1) {
@@ -1310,7 +1096,7 @@ function MCQPractice({userId,courseId,courseSubjects=[]}) {
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [testState, answers, testQuestions, testMode]);
+  }, [testState, answers, testQuestions]);
 
   async function loadQuestions() {
     setLoading(true);
@@ -1319,99 +1105,73 @@ function MCQPractice({userId,courseId,courseSubjects=[]}) {
     setAnswers({});
     setIndex(0);
     setReviewOpen(false);
-    setPracticeRevealed(false);
-    const selectedSubject = courseSubjects.find(item => item.name === subject);
-    if (!selectedSubject) { setQuestions([]); setLoading(false); return; }
-    const {data,error} = await supabase.from("student_mcqs")
-      .select("id,question,options,subject_id")
-      .eq("is_published",true).eq("subject_id",selectedSubject.id).order("created_at",{ascending:true});
+    const {data,error} = await supabase.from("mcqs")
+      .select("id,question,options,correct_option,explanation,subjects!inner(name,course_id)")
+      .eq("is_published",true).eq("subjects.course_id",courseId).order("created_at",{ascending:true});
     if (error) {
       setNotice(error.message);
       setQuestions([]);
     } else {
-      setQuestions(data || []);
+      setQuestions((data || []).filter(item => item.subjects?.name === subject));
     }
     setLoading(false);
   }
 
-  function startTest(mode = testMode) {
-    setTestMode(mode);
-    setPracticeRevealed(false);
+  function startTest() {
     const count = Math.min(Number(questionLimit), questions.length);
     const selectedQuestions = questions.slice(0, count);
     if (!selectedQuestions.length) return;
     setTestQuestions(selectedQuestions);
     setAnswers({});
-    setPracticeFeedback({});
-    setServerResult(null);
     setIndex(0);
     setReviewOpen(false);
-    setSecondsLeft(mode === "exam" ? selectedQuestions.length * 60 : 0);
+    setSecondsLeft(selectedQuestions.length * 60);
     setTestState("running");
   }
 
-  async function chooseAnswer(optionIndex) {
-    if (testState !== "running" || checkingAnswer) return;
-    if (testMode === "practice" && practiceRevealed) return;
-    const question = testQuestions[index];
-    setAnswers(current => ({...current, [question.id]: optionIndex}));
-    if (testMode === "practice") {
-      setCheckingAnswer(true);
-      const {data,error} = await supabase.rpc("check_mcq_answer", {
-        p_question_id: question.id,
-        p_selected_option: optionIndex
-      });
-      setCheckingAnswer(false);
-      if (error) {
-        setNotice("Answer verification failed: " + error.message);
-        return;
-      }
-      setPracticeFeedback(current => ({...current, [question.id]: data}));
-      setPracticeRevealed(true);
-    }
-  }
-
-  function nextPracticeQuestion() {
-    if (index + 1 < testQuestions.length) {
-      setIndex(value => value + 1);
-      setPracticeRevealed(false);
-    } else {
-      finishTest();
-    }
+  function chooseAnswer(optionIndex) {
+    if (testState !== "running") return;
+    setAnswers(current => ({...current, [testQuestions[index].id]: optionIndex}));
   }
 
   async function finishTest(finalAnswers = answers, finalQuestions = testQuestions) {
-    if (testState !== "running" || !finalQuestions.length || submittingTest) return;
-    setSubmittingTest(true);
-    const payload = finalQuestions.map(question => ({
-      question_id: question.id,
-      selected_option: finalAnswers[question.id] === undefined ? null : Number(finalAnswers[question.id])
-    }));
-    const {data,error} = await supabase.rpc("submit_mcq_test", {p_answers: payload});
-    if (error) {
-      setSubmittingTest(false);
-      setNotice("Server-side grading failed: " + error.message + ". Your test is still open; please try submitting again.");
-      return;
-    }
+    if (testState !== "running" || !finalQuestions.length) return;
+    const correct = finalQuestions.filter(question =>
+      Number(finalAnswers[question.id]) === Number(question.correct_option)
+    ).length;
     const result = {
-      id: data.attempt_id || Date.now(),
-      subject: data.subject || subject,
+      id: Date.now(),
+      subject,
       date: new Date().toLocaleString(),
-      score: Number(data.score),
-      total: Number(data.total_questions),
-      percentage: Number(data.percentage)
+      score: correct,
+      total: finalQuestions.length,
+      percentage: finalQuestions.length ? Math.round(correct / finalQuestions.length * 100) : 0
     };
-    setServerResult(result);
-    setSubmittingTest(false);
     setTestState("result");
-    setNotice("Test result calculated and saved by the server.");
-    const {data:historyData} = await supabase.from("mcq_test_attempts")
-      .select("id,subject,score,total_questions,percentage,attempted_at")
-      .eq("user_id",userId).order("attempted_at",{ascending:false}).limit(20);
-    if (historyData) setHistory(historyData.map(item=>({
-      id:item.id,subject:item.subject,score:item.score,total:item.total_questions,
-      percentage:Number(item.percentage),date:new Date(item.attempted_at).toLocaleString()
-    })));
+    const {error} = await supabase.from("mcq_test_attempts").insert({
+      user_id:userId,
+      subject,
+      score:correct,
+      total_questions:finalQuestions.length,
+      percentage:result.percentage
+    });
+    if (error) {
+      setNotice("Test completed, but online result could not be saved: " + error.message);
+      setHistory(current => {
+        const updated = [result, ...current].slice(0,20);
+        try { localStorage.setItem("holos_mcq_history", JSON.stringify(updated)); } catch {}
+        return updated;
+      });
+    } else {
+      setNotice("Test result saved securely to your account.");
+      const {data} = await supabase.from("mcq_test_attempts")
+        .select("id,subject,score,total_questions,percentage,attempted_at")
+        .eq("user_id",userId).order("attempted_at",{ascending:false}).limit(20);
+      if (data) setHistory(data.map(item=>({
+        id:item.id,subject:item.subject,score:item.score,total:item.total_questions,
+        percentage:Number(item.percentage),date:new Date(item.attempted_at).toLocaleString()
+      })));
+    }
   }
 
   function formatTime(totalSeconds) {
@@ -1421,7 +1181,9 @@ function MCQPractice({userId,courseId,courseSubjects=[]}) {
   }
 
   const current = testQuestions[index];
-  const score = Number(serverResult?.score || 0);
+  const score = testQuestions.filter(question =>
+    Number(answers[question.id]) === Number(question.correct_option)
+  ).length;
   const attempted = testQuestions.filter(question =>
     answers[question.id] !== undefined
   ).length;
@@ -1439,73 +1201,59 @@ function MCQPractice({userId,courseId,courseSubjects=[]}) {
       testState==="setup" ? <div style={{background:"#fff",border:"1px solid #e5eaf2",borderRadius:14,padding:22}}>
         <h3 style={{marginTop:0}}>Prepare your test</h3>
         <p className="muted">{questions.length} published question(s) available in {subject}.</p>
-        <div style={{display:"flex",gap:10,flexWrap:"wrap",margin:"16px 0"}}>
-          <button type="button" className={testMode==="practice"?"primary":"secondary"} onClick={()=>setTestMode("practice")}>Practice Mode</button>
-          <button type="button" className={testMode==="exam"?"primary":"secondary"} onClick={()=>setTestMode("exam")}>Exam Mode</button>
-        </div>
-        <p className="muted">{testMode==="practice"?"Get instant feedback and explanations after every answer. No timer.":"Answer all questions under a timer. Review answers after submitting."}</p>
         <label style={{display:"block",fontWeight:600,fontSize:14,margin:"18px 0"}}>
           Number of questions
           <select value={questionLimit} onChange={e=>setQuestionLimit(e.target.value)} style={{display:"block",width:"100%",padding:11,marginTop:7,border:"1px solid #d8deea",borderRadius:9}}>
             <option value="10">10 Questions</option>
             <option value="20">20 Questions</option>
-            <option value="30">30 Questions</option>
             <option value="50">50 Questions</option>
           </select>
         </label>
-        <p className="muted">{testMode==="practice"?"No time limit. Feedback appears after each answer.":"Time limit: 1 minute per question."} The session will use up to {Math.min(Number(questionLimit),questions.length)} available question(s).</p>
-        <button className="primary" onClick={()=>startTest(testMode)}>{testMode==="practice"?"Start Practice":"Start Exam"}</button>
+        <p className="muted">Time limit: 1 minute per question. The test will use up to {Math.min(Number(questionLimit),questions.length)} available question(s).</p>
+        <button className="primary" onClick={startTest}>Start Test</button>
       </div> :
       testState==="running" && current ? <div style={{background:"#fff",border:"1px solid #e5eaf2",borderRadius:14,padding:22}}>
         <div style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",marginBottom:18}}>
           <b>Question {index+1} of {testQuestions.length}</b>
-          {testMode==="exam" ? <span style={{fontWeight:700,color:secondsLeft<=60?"#b42318":"#2765a8"}}>Time left: {formatTime(secondsLeft)}</span> : <span style={{fontWeight:700,color:"#207448"}}>Practice Mode · Instant feedback</span>}
+          <span style={{fontWeight:700,color:secondsLeft<=60?"#b42318":"#2765a8"}}>Time left: {formatTime(secondsLeft)}</span>
         </div>
         <div style={{height:7,background:"#edf1f7",borderRadius:10,overflow:"hidden",marginBottom:18}}>
           <div style={{height:"100%",width:`${((index+1)/testQuestions.length)*100}%`,background:"#2765a8"}}/>
         </div>
         <h3 style={{lineHeight:1.5}}>{current.question}</h3>
         <div style={{display:"grid",gap:10,marginTop:18}}>
-          {(Array.isArray(current.options)?current.options:[]).map((option,i)=><button key={i} type="button" onClick={()=>chooseAnswer(i)} disabled={checkingAnswer || (testMode === "practice" && practiceRevealed)} style={{textAlign:"left",padding:13,borderRadius:9,border:answers[current.id]===i?"2px solid #2765a8":"1px solid #dfe5ee",background:answers[current.id]===i?"#edf4ff":"#fff",color:"#24324a"}}>{String.fromCharCode(65+i)}. {option}</button>)}
+          {(Array.isArray(current.options)?current.options:[]).map((option,i)=><button key={i} type="button" onClick={()=>chooseAnswer(i)} style={{textAlign:"left",padding:13,borderRadius:9,border:answers[current.id]===i?"2px solid #2765a8":"1px solid #dfe5ee",background:answers[current.id]===i?"#edf4ff":"#fff",color:"#24324a"}}>{String.fromCharCode(65+i)}. {option}</button>)}
         </div>
         <div style={{display:"flex",justifyContent:"space-between",gap:10,marginTop:20,flexWrap:"wrap"}}>
           <button type="button" onClick={()=>setIndex(value=>Math.max(0,value-1))} disabled={index===0}>Previous</button>
-          {testMode === "practice" ?
-            <button className="primary" disabled={!practiceRevealed} onClick={nextPracticeQuestion}>{index+1<testQuestions.length?"Next Question":"Finish Practice"}</button> :
-            index+1<testQuestions.length ?
-              <button className="primary" onClick={()=>setIndex(value=>value+1)}>Next Question</button> :
-              <button className="primary" onClick={()=>finishTest()}>Submit Test</button>}
+          {index+1<testQuestions.length ?
+            <button className="primary" onClick={()=>setIndex(value=>value+1)}>Next Question</button> :
+            <button className="primary" onClick={()=>finishTest()}>Submit Test</button>}
         </div>
-        {testMode === "practice" && checkingAnswer && <p className="muted">Checking your answer securely...</p>}
-        {testMode === "practice" && practiceRevealed && current && practiceFeedback[current.id] && <div style={{marginTop:18,padding:14,borderRadius:10,background:practiceFeedback[current.id].is_correct?"#ecfdf3":"#fff1f0",border:"1px solid #dfe5ee"}}>
-          <b style={{color:practiceFeedback[current.id].is_correct?"#207448":"#b42318"}}>{practiceFeedback[current.id].is_correct?"Correct answer!":"Not quite. Keep learning!"}</b>
-          <p style={{margin:"8px 0"}}>Correct answer: {String.fromCharCode(65+Number(practiceFeedback[current.id].correct_option))}. {current.options?.[Number(practiceFeedback[current.id].correct_option)]}</p>
-          {practiceFeedback[current.id].explanation && <p className="muted" style={{marginBottom:0}}>{practiceFeedback[current.id].explanation}</p>}
-        </div>}
         <p className="muted" style={{marginBottom:0}}>Attempted: {attempted} / {testQuestions.length}</p>
       </div> :
       <div style={{background:"#fff",border:"1px solid #e5eaf2",borderRadius:14,padding:22}}>
         <div style={{textAlign:"center",padding:"12px 0 22px"}}>
           <h2>Test completed!</h2>
           <p className="muted">Your result in {subject}</p>
-          <h1 style={{fontSize:44,color:"#2765a8",margin:"8px 0"}}>{serverResult?.score ?? 0} / {serverResult?.total ?? testQuestions.length}</h1>
-          <h3>{serverResult?.percentage ?? 0}% correct</h3>
+          <h1 style={{fontSize:44,color:"#2765a8",margin:"8px 0"}}>{score} / {testQuestions.length}</h1>
+          <h3>{Math.round(score/testQuestions.length*100)}% correct</h3>
           <p className="muted">Attempted {attempted} of {testQuestions.length} questions · Correct {score} · Incorrect {attempted-score} · Unanswered {testQuestions.length-attempted}</p>
         </div>
         <div style={{display:"flex",gap:10,flexWrap:"wrap",justifyContent:"center"}}>
-          {testMode === "practice" && <button className="primary" onClick={()=>setReviewOpen(value=>!value)}>{reviewOpen?"Hide Answer Review":"Review Answers"}</button>}
-          <button onClick={()=>{setTestState("setup");setReviewOpen(false);setServerResult(null);setPracticeFeedback({});}}>New Test</button>
+          <button className="primary" onClick={()=>setReviewOpen(value=>!value)}>{reviewOpen?"Hide Answer Review":"Review Answers"}</button>
+          <button onClick={()=>{setTestState("setup");setReviewOpen(false);}}>New Test</button>
         </div>
-        {reviewOpen && testMode === "practice" && <div style={{display:"grid",gap:14,marginTop:22}}>
+        {reviewOpen && <div style={{display:"grid",gap:14,marginTop:22}}>
           {testQuestions.map((question,i)=>{
             const chosen=answers[question.id];
-            const feedback=practiceFeedback[question.id];
-            const correct=Number(feedback?.correct_option);
-            const isRight=Boolean(feedback?.is_correct);
+            const correct=Number(question.correct_option);
+            const isRight=chosen!==undefined && Number(chosen)===correct;
             return <div key={question.id} style={{borderTop:"1px solid #edf0f5",paddingTop:14}}>
               <b>{i+1}. {question.question}</b>
               <p style={{margin:"8px 0",color:isRight?"#207448":"#b42318"}}>{chosen===undefined?"Not answered":isRight?"Your answer is correct":`Your answer: ${String.fromCharCode(65+Number(chosen))}. ${question.options[Number(chosen)]}`}</p>
-              {feedback && <><p style={{margin:"6px 0",color:"#207448"}}>Correct answer: {String.fromCharCode(65+correct)}. {question.options[correct]}</p>{feedback.explanation && <p className="muted" style={{margin:"6px 0"}}>{feedback.explanation}</p>}</>}
+              <p style={{margin:"6px 0",color:"#207448"}}>Correct answer: {String.fromCharCode(65+correct)}. {question.options[correct]}</p>
+              {question.explanation && <p className="muted" style={{margin:"6px 0"}}>{question.explanation}</p>}
             </div>;
           })}
         </div>}
@@ -1734,9 +1482,6 @@ function AdminStudentPerformance() {
 
 function AdminExamManagement({userId,courseId}) {
   const [subjects,setSubjects] = useState([]);
-  const [newSubjectName,setNewSubjectName] = useState("");
-  const [editingSubjectId,setEditingSubjectId] = useState("");
-  const [subjectSaving,setSubjectSaving] = useState(false);
   const [subjectId,setSubjectId] = useState("");
   const [title,setTitle] = useState("");
   const [description,setDescription] = useState("");
@@ -1760,7 +1505,7 @@ function AdminExamManagement({userId,courseId}) {
   }, [subjectId]);
 
   async function loadSubjects() {
-    const {data,error} = await supabase.from("subjects").select("id,name,is_active").eq("course_id",courseId).order("name");
+    const {data,error} = await supabase.from("subjects").select("id,name").eq("course_id",courseId).order("name");
     if (error) setMessage("Subjects load failed: " + error.message);
     else {
       setSubjects(data || []);
@@ -1910,17 +1655,13 @@ function ExamCenter({userId,courseId}) {
   const [result,setResult] = useState(null);
   const [history,setHistory] = useState([]);
   const [message,setMessage] = useState("");
-  const [attemptId,setAttemptId] = useState(null);
-  const deadlineRef = useRef(null);
-  const submittingRef = useRef(false);
 
-  useEffect(() => { if (courseId) loadExams(); else { setExams([]); setLoading(false); } loadHistory(); }, [userId,courseId]);
+  useEffect(() => { if (courseId) loadExams(); else setExams([]); loadHistory(); }, [userId,courseId]);
 
   async function loadExams() {
     setLoading(true);
-    // Students can read published exam metadata, but not exam_questions directly.
     const {data,error} = await supabase.from("exams")
-      .select("id,title,description,duration_minutes,negative_marking,created_at,subjects!inner(name,course_id)")
+      .select("id,title,description,duration_minutes,negative_marking,subjects!inner(name,course_id),exam_questions(id)")
       .eq("is_published",true).eq("subjects.course_id",courseId).order("created_at",{ascending:false});
     if (error) setMessage("Exams could not load: " + error.message);
     else setExams(data || []);
@@ -1937,82 +1678,64 @@ function ExamCenter({userId,courseId}) {
   }
 
   async function beginExam(exam) {
-    if (submittingRef.current) return;
     setMessage("");
-    const {data:startData,error:startError} = await supabase.rpc("start_secure_exam", {p_exam_id:exam.id});
-    if (startError) { setMessage("Could not start exam: " + startError.message); return; }
-    const newAttemptId = startData?.attempt_id;
-    if (!newAttemptId || !startData?.deadline) { setMessage("Secure exam start returned incomplete details. Please contact the administrator."); return; }
-
-    const {data:questionData,error:questionError} = await supabase.rpc("get_secure_exam_questions", {p_attempt_id:newAttemptId});
-    if (questionError) { setMessage("Could not load secure exam questions: " + questionError.message); return; }
-    const loaded = (Array.isArray(questionData) ? questionData : []).map(row=>({
-      id:row.id,
-      question:row.question,
-      options:row.options,
-      marks:Number(row.marks || 0),
-      negative_marks:Number(row.negative_marks || 0),
-      sort_order:row.sort_order
-    }));
+    const {data,error} = await supabase.from("exam_questions")
+      .select("id,marks,negative_marks,sort_order,mcqs(id,question,options,correct_option,explanation)")
+      .eq("exam_id",exam.id).order("sort_order");
+    if (error) { setMessage("Could not load exam questions: " + error.message); return; }
+    const loaded=(data || []).filter(row=>row.mcqs).map(row=>({...row.mcqs,marks:Number(row.marks),negative_marks:Number(row.negative_marks)}));
     if (!loaded.length) { setMessage("This exam has no available questions."); return; }
-
-    const deadline = new Date(startData.deadline).getTime();
-    deadlineRef.current = deadline;
-    setAttemptId(newAttemptId);
     setSelectedExam(exam);
     setQuestions(loaded);
     setAnswers({});
     setIndex(0);
     setResult(null);
-    setSecondsLeft(Math.max(0,Math.ceil((deadline-Date.now())/1000)));
-    submittingRef.current = false;
+    setSecondsLeft(Number(exam.duration_minutes)*60);
     setState("running");
   }
 
+  useEffect(() => {
+    if (state!=="running") return;
+    const timer=window.setInterval(()=>{
+      setSecondsLeft(value=>{
+        if (value<=1) {
+          window.clearInterval(timer);
+          submitExam();
+          return 0;
+        }
+        return value-1;
+      });
+    },1000);
+    return ()=>window.clearInterval(timer);
+  },[state,answers,questions]);
+
   async function submitExam() {
-    if (state!=="running" || !attemptId || !questions.length || submittingRef.current) return;
-    submittingRef.current = true;
-    setMessage("Submitting your exam securely...");
-    const answerPayload = questions.map(q=>({
-      question_id:q.id,
-      selected_option:Object.prototype.hasOwnProperty.call(answers,q.id) ? Number(answers[q.id]) : null
-    }));
-    const {data,error} = await supabase.rpc("submit_secure_exam", {
-      p_attempt_id:attemptId,
-      p_answers:answerPayload
-    });
-    if (error) {
-      submittingRef.current = false;
-      setMessage("Exam submission failed: " + error.message + ". Please try submitting again.");
-      return;
-    }
-    const summary = {
-      correct:Number(data?.correct_count || 0),
-      wrong:Number(data?.incorrect_count || 0),
-      unanswered:Number(data?.unanswered_count || 0),
-      score:Number(data?.score || 0),
-      maxScore:Number(data?.max_score || 0),
-      percentage:Number(data?.percentage || 0),
-      timeExpired:!!data?.time_expired
-    };
+    if (state!=="running" || !selectedExam || !questions.length) return;
+    const correct=questions.filter(q=>answers[q.id]!==undefined && Number(answers[q.id])===Number(q.correct_option)).length;
+    const wrong=questions.filter(q=>answers[q.id]!==undefined && Number(answers[q.id])!==Number(q.correct_option)).length;
+    const unanswered=questions.length-correct-wrong;
+    const positive=questions.reduce((sum,q)=>sum+(answers[q.id]!==undefined && Number(answers[q.id])===Number(q.correct_option)?q.marks:0),0);
+    const penalty=questions.reduce((sum,q)=>sum+(answers[q.id]!==undefined && Number(answers[q.id])!==Number(q.correct_option)?q.negative_marks:0),0);
+    const maxScore=questions.reduce((sum,q)=>sum+q.marks,0);
+    const score=Math.max(0,positive-penalty);
+    const percentage=maxScore?Math.round(score/maxScore*100):0;
+    const summary={correct,wrong,unanswered,score,maxScore,percentage};
     setResult(summary);
     setState("result");
-    setSecondsLeft(0);
-    setMessage(summary.timeExpired ? "Time expired. The server finalized the exam using unanswered responses." : "Exam submitted and result saved securely.");
-    await loadHistory();
+    const {error}=await supabase.from("exam_attempts").insert({
+      user_id:userId,
+      exam_id:selectedExam.id,
+      score,
+      max_score:maxScore,
+      percentage,
+      correct_count:correct,
+      incorrect_count:wrong,
+      unanswered_count:unanswered,
+      answers
+    });
+    if (error) setMessage("Exam submitted, but result could not be saved online: " + error.message);
+    else { setMessage("Exam submitted and result saved to your account."); await loadHistory(); }
   }
-
-  useEffect(() => {
-    if (state!=="running" || !deadlineRef.current) return;
-    const updateClock = () => {
-      const remaining = Math.max(0,Math.ceil((deadlineRef.current-Date.now())/1000));
-      setSecondsLeft(remaining);
-      if (remaining<=0) submitExam();
-    };
-    updateClock();
-    const timer=window.setInterval(updateClock,500);
-    return ()=>window.clearInterval(timer);
-  },[state,attemptId,questions,answers]);
 
   function timeLabel(value) {
     return `${String(Math.floor(value/60)).padStart(2,"0")}:${String(value%60).padStart(2,"0")}`;
@@ -2031,7 +1754,7 @@ function ExamCenter({userId,courseId}) {
           <div style={{display:"grid",gap:12}}>
             {exams.map(exam=><div key={exam.id} style={{background:"#fff",border:"1px solid #e5eaf2",borderRadius:14,padding:18}}>
               <h3 style={{margin:"0 0 6px"}}>{exam.title}</h3><p className="muted" style={{margin:"0 0 12px"}}>{exam.description || exam.subjects?.name}</p>
-              <div style={{display:"flex",gap:18,flexWrap:"wrap",fontSize:13,color:"#66758b",marginBottom:14}}><span>{exam.subjects?.name}</span><span>{exam.duration_minutes} minutes</span><span>Negative marking: {exam.negative_marking}</span></div>
+              <div style={{display:"flex",gap:18,flexWrap:"wrap",fontSize:13,color:"#66758b",marginBottom:14}}><span>{exam.subjects?.name}</span><span>{exam.exam_questions?.length || 0} questions</span><span>{exam.duration_minutes} minutes</span><span>Negative marking: {exam.negative_marking}</span></div>
               <button className="primary" onClick={()=>beginExam(exam)}>Start Exam</button>
             </div>)}
           </div>}
@@ -2051,19 +1774,19 @@ function ExamCenter({userId,courseId}) {
         </div>
         <div style={{display:"flex",justifyContent:"space-between",gap:10,marginTop:20,flexWrap:"wrap"}}>
           <button onClick={()=>setIndex(i=>Math.max(0,i-1))} disabled={index===0}>Previous</button>
-          {index+1<questions.length?<button className="primary" onClick={()=>setIndex(i=>i+1)}>Next</button>:<button className="primary" onClick={()=>submitExam()} disabled={submittingRef.current}>Submit Exam</button>}
+          {index+1<questions.length?<button className="primary" onClick={()=>setIndex(i=>i+1)}>Next</button>:<button className="primary" onClick={()=>submitExam()}>Submit Exam</button>}
         </div>
         <p className="muted">Answered: {Object.keys(answers).length}/{questions.length}</p>
-        <button type="button" onClick={()=>{if(window.confirm("Submit the exam now?")) submitExam();}} disabled={submittingRef.current} style={{color:"#b42318"}}>Finish exam now</button>
+        <button type="button" onClick={()=>{if(window.confirm("Submit the exam now?")) submitExam();}} style={{color:"#b42318"}}>Finish exam now</button>
       </div> :
       <div style={{background:"#fff",border:"1px solid #e5eaf2",borderRadius:14,padding:24,textAlign:"center"}}>
         <h2>Exam submitted</h2>
         <h1 style={{fontSize:44,color:"#2765a8"}}>{result?.score?.toFixed(2)} / {result?.maxScore?.toFixed(2)}</h1>
         <h3>{result?.percentage}%</h3>
         <p className="muted">Correct: {result?.correct} · Incorrect: {result?.wrong} · Unanswered: {result?.unanswered}</p>
-        <button className="primary" onClick={()=>{setState("list");setSelectedExam(null);setQuestions([]);setAnswers({});setAttemptId(null);deadlineRef.current=null;submittingRef.current=false;setResult(null);loadExams();}}>Back to Exams</button>
+        <button className="primary" onClick={()=>{setState("list");setSelectedExam(null);setQuestions([]);loadExams();}}>Back to Exams</button>
       </div>}
-    <p className="muted" style={{fontSize:12,marginTop:12}}>Exam questions and grading are handled through secure server functions. The server validates the exam deadline and stores the final result.</p>
+    <p className="muted" style={{fontSize:12,marginTop:12}}>This is an educational assessment module. Timer and scoring currently run in the browser and are not suitable for high-stakes or proctored examinations.</p>
   </section>;
 }
 
