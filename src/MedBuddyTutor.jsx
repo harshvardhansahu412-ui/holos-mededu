@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { supabase, supabaseReady } from "./supabase";
-import medBuddyImage from "./assets/medbuddy.png";
+import medBuddyImage from "./assets/medbuddy.webp";
 import { Bot, Send, Sparkles, BookOpen, Brain, ClipboardList, Stethoscope, Languages, ShieldCheck, RotateCcw } from "lucide-react";
 
 const quickPrompts = [
