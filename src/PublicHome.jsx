@@ -136,7 +136,9 @@ export default function PublicHome() {
             <div className="public-visual-card">
               <span>MEET YOUR LEARNING COMPANION</span>
               <img src={medBuddy} alt="MedBuddy - HOLOS MedEdu mascot" />
-              <h3>Hi, I'm MedBuddy!</h3>
+              <p className="public-medbuddy-title">
+  Hi, I'm MedBuddy!
+</p>
               <p>Let's make medical learning simple.</p>
             </div>
           </div>
