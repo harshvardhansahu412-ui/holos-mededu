@@ -12,19 +12,20 @@
     />
 
     <!-- Primary SEO -->
-    <title>HOLOS MedEdu | Medical Education & Learning Platform</title>
-
+    <title>HOLOS MedEdu | Medical Education &amp; Learning Platform</title>
     <meta
       name="description"
       content="HOLOS MedEdu helps MBBS, BPT, MPT, Nursing, Pharmacy and allied health students learn with structured courses, video lectures, PDF notes, MCQs and smart learning tools."
     />
-
     <meta name="author" content="HOLOS MedEdu" />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://holos-mededu.vercel.app/" />
 
-    <!-- Open Graph: WhatsApp, Facebook, LinkedIn -->
-    <meta property="og:title" content="HOLOS MedEdu | Making Medical Learning Simple" />
+    <!-- Open Graph: social sharing previews -->
+    <meta
+      property="og:title"
+      content="HOLOS MedEdu | Making Medical Learning Simple"
+    />
     <meta
       property="og:description"
       content="Learn smarter with HOLOS MedEdu. Explore medical courses, video lectures, study materials, MCQ practice and intelligent learning assistance."
@@ -35,16 +36,44 @@
     <meta property="og:locale" content="en_IN" />
 
     <!-- Twitter / X -->
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="HOLOS MedEdu | Medical Learning Platform" />
+    <meta name="twitter:card" content="summary" />
+    <meta
+      name="twitter:title"
+      content="HOLOS MedEdu | Medical Learning Platform"
+    />
     <meta
       name="twitter:description"
       content="Making Medical Learning Simple with structured courses, notes, video lectures and MCQ practice."
     />
 
-    <!-- Browser Appearance -->
     <meta name="color-scheme" content="light" />
 
+    <!-- Structured data: organisation and website identity -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "EducationalOrganization",
+            "@id": "https://holos-mededu.vercel.app/#organization",
+            "name": "HOLOS MedEdu",
+            "url": "https://holos-mededu.vercel.app/",
+            "description": "HOLOS MedEdu is a medical education platform providing structured courses, video lectures, study materials and MCQ practice for medical and allied healthcare students."
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://holos-mededu.vercel.app/#website",
+            "url": "https://holos-mededu.vercel.app/",
+            "name": "HOLOS MedEdu",
+            "description": "Making Medical Learning Simple.",
+            "publisher": {
+              "@id": "https://holos-mededu.vercel.app/#organization"
+            },
+            "inLanguage": "en-IN"
+          }
+        ]
+      }
+    </script>
   </head>
 
   <body>
