@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import PublicHome from "./PublicHome";
 import AdminWorkspace from "./admin/AdminWorkspace";
 import holosLogo from "./assets/holos-mededu-logo.webp";
-import medBuddy from "./assets/medbuddy.png";
+import medBuddy from "./assets/medbuddy.webp";
 import { supabase, supabaseReady } from "./supabase";
 import { AdminLearningCMS, StudentLearningDashboard } from "./LearningManagement";
 import MedBuddyTutor from "./MedBuddyTutor";
