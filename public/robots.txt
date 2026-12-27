@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://holos-mededu.vercel.app/sitemap.xml
