@@ -938,3 +938,47 @@
     transition-duration: .01ms !important;
   }
 }
+/* =====================================
+   HOLOS MedEdu - Accessibility Contrast Fix
+   ===================================== */
+
+/* Navbar tagline */
+.public-brand small {
+  color: #526781;
+}
+
+/* Section labels */
+.public-section-heading > span,
+.public-about > div > span {
+  color: #066a9d;
+}
+
+/* Section descriptions */
+.public-section-heading p {
+  color: #526781;
+}
+
+/* Course card descriptions */
+.public-course-card > span {
+  color: #526781;
+}
+
+/* Feature card descriptions */
+.public-feature-card p {
+  color: #526781;
+}
+
+/* About section paragraph */
+.public-about > div > p {
+  color: #526781;
+}
+
+/* Hero supporting text */
+.public-hero-content > p {
+  color: #526781;
+}
+
+/* Trust text */
+.public-trust {
+  color: #526781;
+}
