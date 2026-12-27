@@ -1,9 +1,28 @@
 import React, { useEffect, useState } from "react";
+import AdminWorkspace from "./admin/AdminWorkspace";
+import holosLogo from "./assets/holos-mededu-logo.webp";
+import medBuddy from "./assets/medbuddy.png";
 import { supabase, supabaseReady } from "./supabase";
+import { AdminLearningCMS, StudentLearningDashboard } from "./LearningManagement";
+import MedBuddyTutor from "./MedBuddyTutor";
 import { BookOpen, FileText, GraduationCap, LayoutDashboard, LogOut, ShieldCheck, ClipboardList, Search, LockKeyhole, Upload, Clock, FileCheck, UserRound, Bell, Megaphone, CalendarDays, CheckCircle2, Trash2, Menu, X } from "lucide-react";
 
 const SUBJECTS = ["Anatomy", "Physiology", "Biochemistry", "Pathology", "Microbiology"];
-const ACADEMIC_YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year", "Internship", "Other"];
+const DEFAULT_ACADEMIC_LEVELS = ["1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year", "Internship", "Other"];
+
+function academicLevelsForCourse(course) {
+  const name = `${course?.name || ""} ${course?.slug || ""}`.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (/\b(mbbs|bams|bhms|bums|bsms)\b/.test(name)) {
+    return ["1st Prof", "2nd Prof", "3rd Prof", "Final Prof", "Internship", "Other"];
+  }
+  if (/\bmpt\b|master of physiotherapy/.test(name)) return ["1st Year", "2nd Year", "Other"];
+  if (/\b(gnm)\b|general nursing/.test(name)) return ["1st Year", "2nd Year", "3rd Year", "Other"];
+  if (/\b(bpt)\b|bachelor of physiotherapy/.test(name)) return ["1st Year", "2nd Year", "3rd Year", "4th Year", "Internship", "Other"];
+  if (/\b(bds)\b|dental surgery/.test(name)) return ["1st Year", "2nd Year", "3rd Year", "4th Year", "Internship", "Other"];
+  if (/\b(b\.?sc\.? nursing|bsc nursing)\b|bachelor of science in nursing/.test(name)) return ["1st Year", "2nd Year", "3rd Year", "4th Year", "Other"];
+  if (/\b(b\.?pharm|bpharm)\b|bachelor of pharmacy/.test(name)) return ["1st Year", "2nd Year", "3rd Year", "4th Year", "Other"];
+  return DEFAULT_ACADEMIC_LEVELS;
+}
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -169,12 +188,14 @@ export default function App() {
   return <div className="shell">
     {mobileMenuOpen && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setMobileMenuOpen(false)} />}
     <aside className={mobileMenuOpen ? "sidebar mobile-open" : "sidebar"} onClick={e => { if (e.target.closest(".nav")) setMobileMenuOpen(false); }}>
-      <div className="brand"><div className="brand-mark">H</div><div><b>HOLOS <span>MedEdu</span></b><small>SIMPLIFYING MEDICAL SCIENCES</small></div></div>
+      <div className="brand"><img className="brand-logo" src={holosLogo} alt="HOLOS MedEdu — Making Medical Learning Simple"/><div className="brand-copy"><b>HOLOS <span>MedEdu</span></b><small>MAKING MEDICAL LEARNING SIMPLE</small></div></div>
       <div className="nav-label">LEARNING</div>
       <button className={tab==="Dashboard"?"nav active":"nav"} onClick={()=>setTab("Dashboard")}><LayoutDashboard size={18}/> Dashboard</button>
       <button className={tab==="Profile"?"nav active":"nav"} onClick={()=>setTab("Profile")}><UserRound size={18}/> My Profile</button>
       <button className={tab==="Announcements"?"nav active":"nav"} onClick={()=>setTab("Announcements")}><Bell size={18}/> Announcements</button>
       <button className={tab==="Subjects"?"nav active":"nav"} onClick={()=>setTab("Subjects")}><BookOpen size={18}/> Subject Library</button>
+      <button className={tab==="Learning"?"nav active":"nav"} onClick={()=>setTab("Learning")}><GraduationCap size={18}/> Learning Centre</button>
+      <button className={tab==="MedBuddy"?"nav active":"nav"} onClick={()=>setTab("MedBuddy")}><GraduationCap size={18}/> MedBuddy AI Tutor</button>
       <button className={tab==="PDF Notes"?"nav active":"nav"} onClick={()=>setTab("PDF Notes")}><FileText size={18}/> PDF Notes</button>
       <button className={tab==="Progress"?"nav active":"nav"} onClick={()=>setTab("Progress")}><ClipboardList size={18}/> My Progress</button>
       <button className={tab==="Study Planner"?"nav active":"nav"} onClick={()=>setTab("Study Planner")}><CalendarDays size={18}/> Study Planner</button>
@@ -182,9 +203,7 @@ export default function App() {
       <button className={tab==="Exams"?"nav active":"nav"} onClick={()=>setTab("Exams")}><FileCheck size={18}/> Online Exams</button>
       <button className={tab==="Performance"?"nav active":"nav"} onClick={()=>setTab("Performance")}><GraduationCap size={18}/> Performance</button>
       {isAdmin && <><div className="nav-label">MANAGEMENT</div>
-      <button className={tab==="Admin"?"nav active":"nav"} onClick={()=>setTab("Admin")}><ShieldCheck size={18}/> Admin Panel</button>
-      <button className={tab==="Student Performance"?"nav active":"nav"} onClick={()=>setTab("Student Performance")}><GraduationCap size={18}/> Student Performance</button>
-      <button className={tab==="Exam Management"?"nav active":"nav"} onClick={()=>setTab("Exam Management")}><FileCheck size={18}/> Exam Management</button></>}
+      <button className={tab==="Admin Workspace"?"nav active":"nav"} onClick={()=>setTab("Admin Workspace")}><ShieldCheck size={18}/> Admin Workspace</button></>}
       <div className="sidebar-bottom"><div className="user-chip"><div className="avatar">{(profile?.full_name || session.user.email || "S")[0].toUpperCase()}</div><div className="user-text"><b>{profile?.full_name || "Student"}</b><small>{isAdmin ? "Administrator" : "Student account"}</small></div></div><button className="nav logout" onClick={signOut}><LogOut size={17}/> Sign out</button></div>
     </aside>
     <main className="main">
@@ -196,6 +215,8 @@ export default function App() {
       {tab==="Subjects" && <>
         {!profile?.course_id ? <div className="empty"><b>Select your course first</b><p>Open My Profile and choose your course and academic year to view the correct syllabus.</p><button className="primary" onClick={()=>setTab("Profile")}>Open My Profile</button></div> : subjectsLoading ? <div className="empty">Loading course subjects...</div> : courseSubjects.length===0 ? <div className="empty"><b>No subjects added for this course yet</b><p>Your administrator needs to add subjects for {courseOptions.find(c=>c.id===profile.course_id)?.name || "your course"}.</p></div> : <><div className="subject-tabs">{courseSubjects.map(item=><button className={subject===item.name?"selected":""} onClick={()=>setSubject(item.name)} key={item.id}>{item.name}</button>)}</div><div className="content-heading"><div><h2>{subject}</h2><p>Published study resources for this subject.</p></div><span className="count">{notes.filter(n=>n.chapters?.subjects?.name===subject).length} notes</span></div><NotesList notes={notes.filter(n=>n.chapters?.subjects?.name===subject)} openNote={openNote}/></>}
       </>}
+      {tab==="Learning" && <StudentLearningDashboard courseId={profile?.course_id} academicYear={profile?.academic_year} userId={session.user.id} setNotice={setNotice}/>}
+      {tab==="MedBuddy" && <MedBuddyTutor profile={profile} courses={courseOptions} subjects={courseSubjects}/>} 
       {tab==="PDF Notes" && <>
         <div className="content-heading"><div><h2>PDF Notes Library</h2><p>Search and filter published study materials across all subjects.</p></div><span className="count">{notes.filter(n=>{const q=search.trim().toLowerCase();const sub=n.chapters?.subjects?.name||"";const ch=n.chapters?.title||"";return (!q||n.title.toLowerCase().includes(q)||sub.toLowerCase().includes(q)||ch.toLowerCase().includes(q)||(n.description||"").toLowerCase().includes(q))&&(notesSubjectFilter==="All subjects"||sub===notesSubjectFilter)&&(notesChapterFilter==="All chapters"||ch===notesChapterFilter)}).length} results</span></div>
         <div className="notes-filter-panel">
@@ -212,9 +233,16 @@ export default function App() {
       {tab==="MCQ Practice" && <MCQPractice userId={session.user.id} courseId={profile?.course_id} courseSubjects={courseSubjects}/>}
       {tab==="Exams" && <ExamCenter userId={session.user.id} courseId={profile?.course_id}/>}
       {tab==="Performance" && <PerformanceDashboard userId={session.user.id} completedChapterIds={completedChapterIds} chapters={chapters}/>}
-      {tab==="Admin" && isAdmin && <AdminPanel userId={session.user.id} courseId={profile?.course_id} onUploaded={loadNotes} setNotice={setNotice}/>} 
-      {tab==="Student Performance" && isAdmin && <AdminStudentPerformance/>}
-      {tab==="Exam Management" && isAdmin && <AdminExamManagement userId={session.user.id} courseId={profile?.course_id}/>}
+      {tab==="Admin Workspace" && isAdmin && <AdminWorkspace supabase={supabase} userId={session.user.id} sections={{
+        overview:<div className="admin-overview"><h2>Welcome to HOLOS MedEdu Admin</h2><p>Manage your academic content, learning resources, students, exams and performance from one workspace.</p><div className="admin-overview-grid"><div><b>Academic Structure</b><span>Manage subjects, units, chapters and topics.</span></div><div><b>Learning Content</b><span>Publish video lectures and study materials.</span></div><div><b>Assessments</b><span>Manage MCQs and online examinations.</span></div><div><b>Student Insights</b><span>Review student records and performance.</span></div></div></div>,
+        academic:<AdminLearningCMS courseId={profile?.course_id} academicYear={profile?.academic_year} setNotice={setNotice} initialTab="structure" hideTabs/>,
+        videos:<AdminLearningCMS courseId={profile?.course_id} academicYear={profile?.academic_year} setNotice={setNotice} initialTab="videos" hideTabs/>,
+        materials:<><AdminLearningCMS courseId={profile?.course_id} academicYear={profile?.academic_year} setNotice={setNotice} initialTab="materials" hideTabs/><div className="admin-legacy-tools"><h3>Legacy PDF Notes & Upload Tools</h3><p>Existing PDF upload, chapter management and publishing tools are retained here.</p><AdminPanel section="materials" userId={session.user.id} courseId={profile?.course_id} courseName={courseOptions.find(c=>c.id===profile?.course_id)?.name || "Selected course"} academicYear={profile?.academic_year} onUploaded={loadNotes} setNotice={setNotice}/></div></>,
+        mcqs:<AdminPanel section="mcqs" userId={session.user.id} courseId={profile?.course_id} courseName={courseOptions.find(c=>c.id===profile?.course_id)?.name || "Selected course"} academicYear={profile?.academic_year} onUploaded={loadNotes} setNotice={setNotice}/>,
+        students:<AdminPanel section="students" userId={session.user.id} courseId={profile?.course_id} courseName={courseOptions.find(c=>c.id===profile?.course_id)?.name || "Selected course"} academicYear={profile?.academic_year} onUploaded={loadNotes} setNotice={setNotice}/>,
+        exams:<AdminExamManagement userId={session.user.id} courseId={profile?.course_id}/>,
+        performance:<AdminStudentPerformance/>
+      }}/>} 
     </main>
   </div>;
 }
@@ -294,7 +322,7 @@ function DashboardOverview({profile,notes,chapters,completedChapterIds,userId,se
   ];
   return <div className="dashboard-v2">
     <style>{`.dashboard-v2 .welcome{margin-bottom:22px}.dashboard-v2 .analytics-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0 24px}.dashboard-v2 .metric{background:#fff;border:1px solid #e5eaf2;border-radius:14px;padding:16px;min-width:0;cursor:pointer;text-align:left;color:#26364b}.dashboard-v2 .metric:hover{border-color:#9bb5d5;transform:translateY(-1px)}.dashboard-v2 .metric-icon{font-size:22px}.dashboard-v2 .metric strong{display:block;font-size:25px;margin:10px 0 4px;color:#102b50}.dashboard-v2 .metric span{display:block;font-size:12px;color:#718096}.dashboard-v2 .dashboard-columns{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;margin-top:18px}.dashboard-v2 .dash-panel{background:#fff;border:1px solid #e5eaf2;border-radius:14px;padding:18px;min-width:0}.dashboard-v2 .dash-panel h3{margin:0 0 14px;color:#183454}.dashboard-v2 .notice-row{padding:12px 0;border-top:1px solid #edf0f5}.dashboard-v2 .notice-row:first-of-type{border-top:0}.dashboard-v2 .notice-row p{margin:5px 0;color:#526176;line-height:1.45;font-size:13px}.dashboard-v2 .notice-row small{color:#8290a3}.dashboard-v2 .subject-grid{margin-bottom:18px}@media(max-width:1100px){.dashboard-v2 .analytics-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:700px){.dashboard-v2 .analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-v2 .dashboard-columns{grid-template-columns:1fr}}`}</style>
-    <section className="welcome"><div><span className="eyebrow light">WELCOME TO HOLOS MEDEDU</span><h2>Learn smarter.<br/>Build stronger foundations.</h2><p>{profile?.full_name?`Welcome back, ${profile.full_name}.`:"Your medical sciences learning space starts here."}</p><button className="primary" onClick={()=>setTab("Subjects")}>Explore subjects</button></div><div className="welcome-icon"><GraduationCap size={92}/></div></section>
+    <section className="welcome"><div><span className="eyebrow light">WELCOME TO HOLOS MEDEDU</span><h2>Learn smarter.<br/>Build stronger foundations.</h2><p>{profile?.full_name?`Welcome back, ${profile.full_name}.`:"Your medical sciences learning space starts here."}</p><button className="primary" onClick={()=>setTab("Subjects")}>Explore subjects</button></div><div className="welcome-mascot-note"><span className="mascot-note-kicker">YOUR AI LEARNING COMPANION</span><strong>Meet MedBuddy</strong><small>Learn concepts. Practice smarter.</small></div><div className="welcome-mascot"><img src={medBuddy} alt="MedBuddy, your friendly medical learning companion"/></div></section>
     <h2 className="section-title">Your learning overview</h2>
     <div className="analytics-grid">{cards.map(c=><button className="metric" key={c.label} onClick={c.action}><div className="metric-icon">{c.icon}</div><strong>{c.value}</strong><b>{c.label}</b><span>{c.sub}</span></button>)}</div>
     <section className="dash-panel streak-panel" style={{marginBottom:20}}>
@@ -422,6 +450,7 @@ function ProfilePage({profile,session,courses,onSaved,setNotice}) {
 
   const field = {display:"block",width:"100%",boxSizing:"border-box",padding:"12px",marginTop:7,border:"1px solid #d8deea",borderRadius:9,fontSize:14,background:"#fff"};
   const label = {display:"block",fontWeight:600,fontSize:13,marginBottom:18,color:"#24324a"};
+  const academicLevels = academicLevelsForCourse((courses || []).find(course => course.id === courseId));
   const email = session?.user?.email || "";
   const role = profile?.role === "admin" ? "Administrator" : "Student";
 
@@ -433,8 +462,8 @@ function ProfilePage({profile,session,courses,onSaved,setNotice}) {
       </div>
       <form onSubmit={saveProfile}>
         <label style={label}>Full name<input style={field} value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="Enter your full name" maxLength={80} required/></label>
-        <label style={label}>Course<select style={field} value={courseId} onChange={e=>setCourseId(e.target.value)} required><option value="">Select your course</option>{(courses||[]).map(course=><option key={course.id} value={course.id}>{course.name}</option>)}</select></label>
-        <label style={label}>Academic Year<select style={field} value={academicYear} onChange={e=>setAcademicYear(e.target.value)} required><option value="">Select academic year</option>{ACADEMIC_YEARS.map(year=><option key={year} value={year}>{year}</option>)}</select></label>
+        <label style={label}>Course<select style={field} value={courseId} onChange={e=>{setCourseId(e.target.value);setAcademicYear("");}} required><option value="">Select your course</option>{(courses||[]).map(course=><option key={course.id} value={course.id}>{course.name}</option>)}</select></label>
+        <label style={label}>Academic Level<select style={field} value={academicYear} onChange={e=>setAcademicYear(e.target.value)} required><option value="">Select academic level</option>{academicLevels.map(level=><option key={level} value={level}>{level}</option>)}</select></label>
         <label style={label}>Email address<input style={{...field,background:"#f4f6fa",color:"#718096"}} value={email} readOnly/><small className="muted">Email address is linked to your sign-in and cannot be changed here.</small></label>
         <label style={label}>Account type<input style={{...field,background:"#f4f6fa",color:"#718096"}} value={role} readOnly/></label>
         <button className="primary" type="submit" disabled={saving}>{saving ? "Saving..." : "Save Profile"}</button>
@@ -491,8 +520,11 @@ function NotesList({notes,openNote}) {
   return <div className="notes-grid">{notes.map(n=><div className="note-card" key={n.id}><div className="pdf-icon"><FileText size={23}/></div><div className="note-copy"><b>{n.title}</b><small>{n.chapters?.title || "Study note"}</small><p>{n.description || "PDF study material"}</p></div><button onClick={()=>openNote(n)}>Read PDF ↗</button></div>)}</div>;
 }
 function EmptyState({title,text}) { return <div className="empty large"><ClipboardList size={38}/><h2>{title}</h2><p>{text}</p><span className="coming">CONTENT MODULE — IN DEVELOPMENT</span></div>; }
-function AdminPanel({userId,courseId,onUploaded,setNotice}) {
+function AdminPanel({userId,courseId,courseName,academicYear,onUploaded,setNotice,section="all"}) {
   const [subjects,setSubjects] = useState([]);
+  const [newSubjectName,setNewSubjectName] = useState("");
+  const [editingSubjectId,setEditingSubjectId] = useState("");
+  const [subjectSaving,setSubjectSaving] = useState(false);
   const [chapters,setChapters] = useState([]);
   const [subjectId,setSubjectId] = useState("");
   const [chapterId,setChapterId] = useState("");
@@ -685,16 +717,65 @@ function AdminPanel({userId,courseId,onUploaded,setNotice}) {
         setChapterManagerSubject("");
         return;
       }
-      const {data,error} = await supabase.from("subjects").select("id,name").eq("course_id",courseId).order("name");
+      let subjectQuery = supabase.from("subjects").select("id,name,is_active,academic_year").eq("course_id",courseId).order("name");
+      if (academicYear) subjectQuery = subjectQuery.eq("academic_year",academicYear);
+      const {data,error} = await subjectQuery;
       if (error) { setNotice("Subjects load error: " + error.message); return; }
       setSubjects(data || []);
       const anatomy = (data || []).find(s => s.name === "Anatomy");
       const firstSubjectId = anatomy?.id || data?.[0]?.id || "";
       setSubjectId(firstSubjectId);
       setChapterManagerSubject(firstSubjectId);
+      setMcqSubjectId(firstSubjectId);
     }
     loadSubjects();
-  }, [courseId]);
+  }, [courseId,academicYear]);
+
+  async function reloadAdminSubjects() {
+    if (!courseId) return;
+    let query = supabase.from("subjects").select("id,name,is_active,academic_year").eq("course_id",courseId).order("name");
+    if (academicYear) query = query.eq("academic_year",academicYear);
+    const {data,error} = await query;
+    if (error) { setNotice("Subjects refresh error: " + error.message); return; }
+    const rows = data || [];
+    setSubjects(rows);
+    if (!rows.some(item => item.id === subjectId)) {
+      const nextId = rows[0]?.id || "";
+      setSubjectId(nextId); setChapterManagerSubject(nextId); setMcqSubjectId(nextId);
+    }
+  }
+
+  async function saveSubject(e) {
+    e.preventDefault();
+    const cleanName = newSubjectName.trim();
+    if (!courseId) { setNotice("Select a course in My Profile first."); return; }
+    if (!cleanName) { setNotice("Enter a subject name."); return; }
+    setSubjectSaving(true);
+    const slugBase = cleanName.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "subject";
+    const payload = { name: cleanName, slug: `${slugBase}-${String(courseId).slice(0,8)}`, course_id: courseId, academic_year: academicYear || null, is_active: true };
+    const result = editingSubjectId
+      ? await supabase.from("subjects").update({name:cleanName,slug:payload.slug,academic_year:academicYear || null}).eq("id",editingSubjectId).eq("course_id",courseId)
+      : await supabase.from("subjects").insert(payload);
+    if (result.error) setNotice("Subject save failed: " + result.error.message);
+    else { setNotice(editingSubjectId ? "Subject updated." : "Subject added."); setNewSubjectName(""); setEditingSubjectId(""); await reloadAdminSubjects(); }
+    setSubjectSaving(false);
+  }
+
+  async function toggleSubjectActive(item) {
+    const {error} = await supabase.from("subjects").update({is_active:item.is_active === false}).eq("id",item.id).eq("course_id",courseId);
+    if (error) setNotice("Subject status update failed: " + error.message);
+    else { setNotice(item.is_active === false ? "Subject activated." : "Subject hidden from students."); await reloadAdminSubjects(); }
+  }
+
+  async function deleteSubject(item) {
+    const {count,error} = await supabase.from("chapters").select("id",{count:"exact",head:true}).eq("subject_id",item.id);
+    if (error) { setNotice("Could not check subject dependencies: " + error.message); return; }
+    if ((count || 0) > 0) { setNotice(`Cannot delete ${item.name}: it has ${count} chapter(s). Hide it instead to preserve student data.`); return; }
+    if (!window.confirm(`Delete subject \"${item.name}\" permanently?`)) return;
+    const {error:deleteError} = await supabase.from("subjects").delete().eq("id",item.id).eq("course_id",courseId);
+    if (deleteError) setNotice("Subject delete failed: " + deleteError.message);
+    else { setNotice("Subject deleted."); await reloadAdminSubjects(); }
+  }
 
   useEffect(() => {
     if (!subjectId) { setChapters([]); setChapterId(""); return; }
@@ -856,7 +937,31 @@ function AdminPanel({userId,courseId,onUploaded,setNotice}) {
   const field={display:"block",width:"100%",boxSizing:"border-box",padding:"11px 12px",marginTop:6,border:"1px solid #d8deea",borderRadius:9,background:"#fff",fontSize:14};
   const label={display:"block",fontWeight:600,fontSize:13,marginBottom:16,color:"#24324a"};
   return <section className="admin-panel">
-    <div className="admin-head"><ShieldCheck size={30}/><div><h2>Admin workspace</h2><p>Upload and publish PDF study materials</p></div></div>
+    <div className="admin-head"><ShieldCheck size={30}/><div><h2>{section==="mcqs" ? "MCQ Management" : section==="students" ? "Student Management" : "Study Materials & PDF Tools"}</h2><p>{section==="mcqs" ? "Create, publish and manage subject-wise MCQs." : section==="students" ? "Manage student records and individual premium PDF access." : "Upload, organise and publish PDF study materials."}</p></div></div>
+    {(!section || section==="all" || section==="materials") && <>
+    <div style={{maxWidth:680,background:"#fff",padding:22,borderRadius:14,border:"1px solid #e5eaf2",marginTop:20}}>
+      <h3 style={{marginTop:0}}>Subject Management</h3>
+      <p style={{fontSize:13,color:"#718096",marginTop:-8}}>Add, edit, hide or delete subjects for your selected course and academic level.</p>
+      {!courseId ? <p className="muted">Select your course in My Profile first.</p> : <>
+        <p style={{fontSize:13,color:"#526174"}}>Course: <b>{courseName || "Selected course"}</b>{academicYear ? <> · Academic level: <b>{academicYear}</b></> : null}</p>
+        <form onSubmit={saveSubject} style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginBottom:16}}>
+          <input style={{...field,flex:"1 1 240px",marginTop:0}} value={newSubjectName} onChange={e=>setNewSubjectName(e.target.value)} placeholder="Enter subject name" required/>
+          <button className="primary" type="submit" disabled={subjectSaving}>{subjectSaving ? "Saving..." : editingSubjectId ? "Update Subject" : "Add Subject"}</button>
+          {editingSubjectId && <button type="button" onClick={()=>{setEditingSubjectId("");setNewSubjectName("");}}>Cancel</button>}
+        </form>
+        {subjects.length===0 ? <p className="muted">No subjects configured for this course / academic level yet.</p> : <div style={{display:"grid",gap:8}}>
+          {subjects.map(item=><div key={item.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",border:"1px solid #edf0f5",borderRadius:9,padding:"10px 12px"}}>
+            <div><b>{item.name}</b><small style={{display:"block",color:item.is_active===false?"#a45b18":"#18794e"}}>{item.is_active===false?"Hidden":"Active"}</small></div>
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              <button type="button" onClick={()=>{setEditingSubjectId(item.id);setNewSubjectName(item.name);}}>Edit</button>
+              <button type="button" onClick={()=>toggleSubjectActive(item)}>{item.is_active===false?"Activate":"Hide"}</button>
+              <button type="button" onClick={()=>deleteSubject(item)} style={{color:"#b42318"}}>Delete</button>
+            </div>
+          </div>)}
+        </div>}
+      </>}
+    </div>
+
     <form onSubmit={handleUpload} style={{maxWidth:680,background:"#fff",padding:22,borderRadius:14,border:"1px solid #e5eaf2",marginTop:20}}>
       <h3 style={{marginTop:0,marginBottom:18}}>Upload new PDF</h3>
       <label style={label}>Subject
@@ -955,9 +1060,22 @@ function AdminPanel({userId,courseId,onUploaded,setNotice}) {
       }
     </div>
 
+    </>}
+
+    {(section==="all" || section==="students") && <>
     <div style={{maxWidth:680,background:"#fff",padding:22,borderRadius:14,border:"1px solid #e5eaf2",marginTop:20}}>
       <h3 style={{marginTop:0}}>Premium Access Manager</h3>
-      <p style={{fontSize:13,color:"#718096",marginTop:-8}}>Grant or revoke access to individual premium PDFs.</p>
+      <p style={{fontSize:13,color:"#718096",marginTop:-8}}>Review registered student accounts and grant or revoke individual premium PDF access.</p>
+      <div style={{border:"1px solid #e8edf4",borderRadius:10,padding:14,marginBottom:18,background:"#f8fbff"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:10}}>
+          <b>Registered students</b><span style={{fontSize:12,color:"#64748b"}}>{students.length} accounts</span>
+        </div>
+        {students.length===0 ? <p className="muted" style={{margin:0}}>No student accounts found.</p> : <div style={{display:"grid",gap:8,maxHeight:220,overflowY:"auto"}}>
+          {students.map(student=><div key={student.user_id} style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",padding:"9px 10px",borderRadius:8,background:"#fff",border:"1px solid #e8edf4"}}>
+            <b style={{fontSize:13}}>{student.full_name || "Student"}</b><span style={{fontSize:12,color:"#64748b"}}>{student.email || "Email unavailable"}</span>
+          </div>)}
+        </div>}
+      </div>
       <label style={label}>Select student
         <select style={field} value={selectedStudent} onChange={e=>setSelectedStudent(e.target.value)}>
           <option value="">Choose a student</option>
@@ -991,6 +1109,9 @@ function AdminPanel({userId,courseId,onUploaded,setNotice}) {
     </div>
 
 
+    </>}
+
+    {(section==="all" || section==="mcqs") && <>
     <div style={{maxWidth:680,background:"#fff",padding:22,borderRadius:14,border:"1px solid #e5eaf2",marginTop:20}}>
       <h3 style={{marginTop:0}}>MCQ Question Bank</h3>
       <p style={{fontSize:13,color:"#718096",marginTop:-8}}>Create subject-wise multiple-choice questions for students.</p>
@@ -1024,10 +1145,12 @@ function AdminPanel({userId,courseId,onUploaded,setNotice}) {
       </div>}
     </div>
 
-    <div className="admin-checks" style={{marginTop:20}}>
+    </>}
+
+    {(section==="all" || section==="materials") && <div className="admin-checks" style={{marginTop:20}}>
       <span>✓ Five core subjects configured</span><span>✓ Private PDF storage bucket: medical-notes</span>
       <span>✓ PDF links are generated securely when opened</span>
-    </div>
+    </div>}
   </section>;
 }
 
@@ -1482,6 +1605,9 @@ function AdminStudentPerformance() {
 
 function AdminExamManagement({userId,courseId}) {
   const [subjects,setSubjects] = useState([]);
+  const [newSubjectName,setNewSubjectName] = useState("");
+  const [editingSubjectId,setEditingSubjectId] = useState("");
+  const [subjectSaving,setSubjectSaving] = useState(false);
   const [subjectId,setSubjectId] = useState("");
   const [title,setTitle] = useState("");
   const [description,setDescription] = useState("");
@@ -1791,14 +1917,15 @@ function ExamCenter({userId,courseId}) {
 }
 
 function AuthScreen(p) {
-  return <div className="auth-wrap"><div className="auth-card"><div className="brand auth-brand"><div className="brand-mark">H</div><div><b>HOLOS <span>MedEdu</span></b><small>SIMPLIFYING MEDICAL SCIENCES</small></div></div><span className="eyebrow">YOUR MEDICAL LEARNING SPACE</span><h1>{p.authMode==="login"?"Welcome back":"Create your account"}</h1><p className="muted">Access notes and practice medical sciences.</p><form onSubmit={p.handleAuth}>
+  const academicLevels = academicLevelsForCourse((p.courseOptions || []).find(course => course.id === p.selectedCourseId));
+  return <div className="auth-wrap"><div className="auth-card"><div className="brand auth-brand"><img className="brand-logo" src={holosLogo} alt="HOLOS MedEdu"/><div className="brand-copy"><b>HOLOS <span>MedEdu</span></b><small>MAKING MEDICAL LEARNING SIMPLE</small></div></div><span className="eyebrow">YOUR MEDICAL LEARNING SPACE</span><h1>{p.authMode==="login"?"Welcome back":"Create your account"}</h1><p className="muted">Access notes and practice medical sciences.</p><form onSubmit={p.handleAuth}>
     {p.authMode==="signup"&&<><label>Full name<input value={p.fullName} onChange={e=>p.setFullName(e.target.value)} required placeholder="Your name"/></label>
-    <label>Course<select value={p.selectedCourseId} onChange={e=>p.setSelectedCourseId(e.target.value)} required><option value="">Select your course</option>{(p.courseOptions||[]).map(course=><option key={course.id} value={course.id}>{course.name} — {course.category}</option>)}</select></label>
-    <label>Academic Year<select value={p.selectedAcademicYear} onChange={e=>p.setSelectedAcademicYear(e.target.value)} required><option value="">Select academic year</option>{ACADEMIC_YEARS.map(year=><option key={year} value={year}>{year}</option>)}</select></label></>}
+    <label>Course<select value={p.selectedCourseId} onChange={e=>{p.setSelectedCourseId(e.target.value);p.setSelectedAcademicYear("");}} required><option value="">Select your course</option>{(p.courseOptions||[]).map(course=><option key={course.id} value={course.id}>{course.name} — {course.category}</option>)}</select></label>
+    <label>Academic Level<select value={p.selectedAcademicYear} onChange={e=>p.setSelectedAcademicYear(e.target.value)} required><option value="">Select academic level</option>{academicLevels.map(level=><option key={level} value={level}>{level}</option>)}</select></label></>}
     <label>Email address<input type="email" value={p.email} onChange={e=>p.setEmail(e.target.value)} required placeholder="you@example.com"/></label><label>Password<input type="password" value={p.password} onChange={e=>p.setPassword(e.target.value)} required minLength="6" placeholder="At least 6 characters"/></label><button className="primary full" disabled={p.loading}>{p.loading?"Please wait...":p.authMode==="login"?"Sign in":"Create account"}</button></form>{p.notice&&<div className="notice">{p.notice}</div>}<p className="switch-auth">{p.authMode==="login"?"New to HOLOS MedEdu?":"Already have an account?"} <button onClick={()=>p.setAuthMode(p.authMode==="login"?"signup":"login")}>{p.authMode==="login"?"Create account":"Sign in"}</button></p><small className="secure"><LockKeyhole size={13}/> Secure sign-in powered by Supabase</small></div></div>;
 }
 
-function SetupScreen() { return <div className="auth-wrap"><div className="auth-card"><div className="brand auth-brand"><div className="brand-mark">H</div><div><b>HOLOS <span>MedEdu</span></b><small>SIMPLIFYING MEDICAL SCIENCES</small></div></div><h1>Connect your learning platform</h1><p className="muted">Add your Supabase project settings to the local environment file, then restart the app.</p><div className="setup-steps"><b>1. Copy <code>.env.example</code> to <code>.env</code></b><b>2. Add your Supabase URL and publishable key</b><b>3. Run the database setup SQL in Supabase</b><b>4. Start the app with <code>npm run dev</code></b></div><p className="muted">Do not put a Supabase service-role key in this frontend.</p></div></div>; }
+function SetupScreen() { return <div className="auth-wrap"><div className="auth-card"><div className="brand auth-brand"><img className="brand-logo" src={holosLogo} alt="HOLOS MedEdu"/><div className="brand-copy"><b>HOLOS <span>MedEdu</span></b><small>MAKING MEDICAL LEARNING SIMPLE</small></div></div><h1>Connect your learning platform</h1><p className="muted">Add your Supabase project settings to the local environment file, then restart the app.</p><div className="setup-steps"><b>1. Copy <code>.env.example</code> to <code>.env</code></b><b>2. Add your Supabase URL and publishable key</b><b>3. Run the database setup SQL in Supabase</b><b>4. Start the app with <code>npm run dev</code></b></div><p className="muted">Do not put a Supabase service-role key in this frontend.</p></div></div>; }
 
 
 function StudyPlanner({userId,setNotice}) {
