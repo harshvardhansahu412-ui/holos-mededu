@@ -982,3 +982,15 @@
 .public-trust {
   color: #526781;
 }
+/* Footer brand contrast fix */
+.public-footer .public-brand strong span {
+  color: #ffffff;
+}
+
+.public-footer .public-brand small {
+  color: #d4eaff;
+}
+
+.public-footer p {
+  color: #d4eaff;
+}
