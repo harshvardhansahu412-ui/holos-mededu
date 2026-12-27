@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 
 import holosLogo from "./assets/holos-mededu-logo.webp";
-import medBuddy from "./assets/medbuddy.png";
+import medBuddy from "./assets/medbuddy.webp";
 import "./public-home.css";
 
 const courses = [
