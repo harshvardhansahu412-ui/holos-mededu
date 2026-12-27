@@ -994,3 +994,8 @@
 .public-footer p {
   color: #d4eaff;
 }
+.public-medbuddy-title {
+  font: 800 21px Manrope, sans-serif;
+  color: #ffffff;
+  margin: 0;
+}
