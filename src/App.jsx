@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import PublicHome from "./PublicHome";
 import AdminWorkspace from "./admin/AdminWorkspace";
 import holosLogo from "./assets/holos-mededu-logo.webp";
 import medBuddy from "./assets/medbuddy.png";
@@ -25,6 +27,8 @@ function academicLevelsForCourse(course) {
 }
 
 export default function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [authMode, setAuthMode] = useState("login");
@@ -37,6 +41,7 @@ export default function App() {
   const [courseSubjects, setCourseSubjects] = useState([]);
   const [subjectsLoading, setSubjectsLoading] = useState(false);
   const [notice, setNotice] = useState("");
+  const [noticeType, setNoticeType] = useState("info");
   const [tab, setTab] = useState("Dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [subject, setSubject] = useState("Anatomy");
@@ -50,6 +55,11 @@ export default function App() {
   const [progressLoading, setProgressLoading] = useState(false);
   const [progressSaving, setProgressSaving] = useState("");
 
+  function changeAuthMode(mode) {
+    setAuthMode(mode);
+    navigate(mode === "signup" ? "/register" : "/login");
+  }
+
   useEffect(() => {
     if (!supabaseReady) return;
     loadCourses();
@@ -62,6 +72,12 @@ export default function App() {
     if (session?.user) loadProfile();
     else setProfile(null);
   }, [session]);
+
+  useEffect(() => {
+    if (session && ["/", "/login", "/register"].includes(location.pathname)) {
+      navigate("/dashboard", { replace: true });
+    }
+  }, [session, location.pathname, navigate]);
 
   useEffect(() => {
     if (session?.user && profile?.course_id) {
@@ -154,26 +170,31 @@ export default function App() {
   }
 
   async function handleAuth(e) {
-    e.preventDefault(); setLoading(true); setNotice("");
+    e.preventDefault(); setLoading(true); setNotice(""); setNoticeType("info");
     try {
-      if (authMode === "signup") {
+      const isSignup = location.pathname === "/register";
+      if (isSignup) {
         if (!selectedCourseId || !selectedAcademicYear) throw new Error("Please select your course and academic year.");
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email, password,
           options: { data: { full_name: fullName, course_id: selectedCourseId, academic_year: selectedAcademicYear } }
         });
         if (error) throw error;
-        setNotice("Account request submitted. Check your email if confirmation is enabled, then sign in. Your course and academic year are saved in your signup details.");
+        setNoticeType("success");
+        setNotice(data?.session
+          ? "Your account is ready. You can now sign in to HOLOS MedEdu."
+          : "Registration submitted successfully! Please check your inbox (and Spam folder) for the verification email. Verify your email before signing in.");
         setAuthMode("login");
+        navigate("/login");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
       }
-    } catch (err) { setNotice(err.message || "Something went wrong."); }
+    } catch (err) { setNoticeType("error"); setNotice(err.message || "Something went wrong."); }
     finally { setLoading(false); }
   }
 
-  async function signOut() { await supabase.auth.signOut(); setTab("Dashboard"); }
+  async function signOut() { await supabase.auth.signOut(); setTab("Dashboard"); navigate("/", { replace: true }); }
 
   async function openNote(note) {
     const { data, error } = await supabase.storage.from("medical-notes").createSignedUrl(note.file_path, 300);
@@ -182,7 +203,36 @@ export default function App() {
   }
 
   if (!supabaseReady) return <SetupScreen />;
-  if (!session) return <AuthScreen {...{authMode,setAuthMode,email,setEmail,password,setPassword,fullName,setFullName,courseOptions,selectedCourseId,setSelectedCourseId,selectedAcademicYear,setSelectedAcademicYear,handleAuth,loading,notice}} />;
+
+  if (!session) {
+    if (location.pathname === "/") return <PublicHome />;
+
+    const currentAuthMode = location.pathname === "/register" ? "signup" : "login";
+    return (
+      <AuthScreen
+        {...{
+          authMode: currentAuthMode,
+          setAuthMode: changeAuthMode,
+          email,
+          setEmail,
+          password,
+          setPassword,
+          fullName,
+          setFullName,
+          courseOptions,
+          selectedCourseId,
+          setSelectedCourseId,
+          selectedAcademicYear,
+          setSelectedAcademicYear,
+          handleAuth,
+          loading,
+          notice,
+          noticeType,
+          clearNotice: () => setNotice("")
+        }}
+      />
+    );
+  }
 
   const isAdmin = profile?.role === "admin";
   return <div className="shell">
@@ -1918,11 +1968,11 @@ function ExamCenter({userId,courseId}) {
 
 function AuthScreen(p) {
   const academicLevels = academicLevelsForCourse((p.courseOptions || []).find(course => course.id === p.selectedCourseId));
-  return <div className="auth-wrap"><div className="auth-card"><div className="brand auth-brand"><img className="brand-logo" src={holosLogo} alt="HOLOS MedEdu"/><div className="brand-copy"><b>HOLOS <span>MedEdu</span></b><small>MAKING MEDICAL LEARNING SIMPLE</small></div></div><span className="eyebrow">YOUR MEDICAL LEARNING SPACE</span><h1>{p.authMode==="login"?"Welcome back":"Create your account"}</h1><p className="muted">Access notes and practice medical sciences.</p><form onSubmit={p.handleAuth}>
+  return <div className="auth-wrap"><style>{`.auth-feedback{display:flex;align-items:flex-start;gap:10px;padding:13px 14px;margin-top:14px;border:1px solid;border-radius:11px;font-size:13px;line-height:1.5}.auth-feedback-success{background:#ecfdf3;border-color:#b7ebc8;color:#176b3a}.auth-feedback-error{background:#fff1f0;border-color:#ffc9c5;color:#a52a23}.auth-feedback-info{background:#eff6ff;border-color:#c9def8;color:#24527d}.auth-feedback>svg{flex:0 0 auto;margin-top:1px}.auth-feedback span{flex:1}.auth-feedback-close{border:0;background:transparent;color:inherit;font-size:20px;line-height:1;cursor:pointer;padding:0 2px}`}</style><div className="auth-card"><div className="brand auth-brand"><img className="brand-logo" src={holosLogo} alt="HOLOS MedEdu"/><div className="brand-copy"><b>HOLOS <span>MedEdu</span></b><small>MAKING MEDICAL LEARNING SIMPLE</small></div></div><span className="eyebrow">YOUR MEDICAL LEARNING SPACE</span><h1>{p.authMode==="login"?"Welcome back":"Create your account"}</h1><p className="muted">Access notes and practice medical sciences.</p><form onSubmit={p.handleAuth}>
     {p.authMode==="signup"&&<><label>Full name<input value={p.fullName} onChange={e=>p.setFullName(e.target.value)} required placeholder="Your name"/></label>
     <label>Course<select value={p.selectedCourseId} onChange={e=>{p.setSelectedCourseId(e.target.value);p.setSelectedAcademicYear("");}} required><option value="">Select your course</option>{(p.courseOptions||[]).map(course=><option key={course.id} value={course.id}>{course.name} — {course.category}</option>)}</select></label>
     <label>Academic Level<select value={p.selectedAcademicYear} onChange={e=>p.setSelectedAcademicYear(e.target.value)} required><option value="">Select academic level</option>{academicLevels.map(level=><option key={level} value={level}>{level}</option>)}</select></label></>}
-    <label>Email address<input type="email" value={p.email} onChange={e=>p.setEmail(e.target.value)} required placeholder="you@example.com"/></label><label>Password<input type="password" value={p.password} onChange={e=>p.setPassword(e.target.value)} required minLength="6" placeholder="At least 6 characters"/></label><button className="primary full" disabled={p.loading}>{p.loading?"Please wait...":p.authMode==="login"?"Sign in":"Create account"}</button></form>{p.notice&&<div className="notice">{p.notice}</div>}<p className="switch-auth">{p.authMode==="login"?"New to HOLOS MedEdu?":"Already have an account?"} <button onClick={()=>p.setAuthMode(p.authMode==="login"?"signup":"login")}>{p.authMode==="login"?"Create account":"Sign in"}</button></p><small className="secure"><LockKeyhole size={13}/> Secure sign-in powered by Supabase</small></div></div>;
+    <label>Email address<input type="email" value={p.email} onChange={e=>p.setEmail(e.target.value)} required placeholder="you@example.com"/></label><label>Password<input type="password" value={p.password} onChange={e=>p.setPassword(e.target.value)} required minLength="6" placeholder="At least 6 characters"/></label><button className="primary full" disabled={p.loading}>{p.loading?"Please wait...":p.authMode==="login"?"Sign in":"Create account"}</button></form>{p.notice&&<div className={`auth-feedback auth-feedback-${p.noticeType || "info"}`} role="status">{p.noticeType==="success"&&<CheckCircle2 size={20}/>}<span>{p.notice}</span><button type="button" className="auth-feedback-close" aria-label="Dismiss message" onClick={p.clearNotice}>×</button></div>}<p className="switch-auth">{p.authMode==="login"?"New to HOLOS MedEdu?":"Already have an account?"} <button onClick={()=>{p.clearNotice?.();p.setAuthMode(p.authMode==="login"?"signup":"login");}}>{p.authMode==="login"?"Create account":"Sign in"}</button></p><small className="secure"><LockKeyhole size={13}/> Secure sign-in powered by Supabase</small></div></div>;
 }
 
 function SetupScreen() { return <div className="auth-wrap"><div className="auth-card"><div className="brand auth-brand"><img className="brand-logo" src={holosLogo} alt="HOLOS MedEdu"/><div className="brand-copy"><b>HOLOS <span>MedEdu</span></b><small>MAKING MEDICAL LEARNING SIMPLE</small></div></div><h1>Connect your learning platform</h1><p className="muted">Add your Supabase project settings to the local environment file, then restart the app.</p><div className="setup-steps"><b>1. Copy <code>.env.example</code> to <code>.env</code></b><b>2. Add your Supabase URL and publishable key</b><b>3. Run the database setup SQL in Supabase</b><b>4. Start the app with <code>npm run dev</code></b></div><p className="muted">Do not put a Supabase service-role key in this frontend.</p></div></div>; }

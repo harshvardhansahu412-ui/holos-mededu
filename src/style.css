@@ -7,7 +7,6 @@
 @media(max-width:1100px){.subject-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.sidebar{width:245px}.main{width:calc(100% - 245px);padding:26px 3%}.welcome-mascot{right:12px;width:220px;height:220px}.dashboard-v2 .analytics-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.shell{display:block;position:relative;min-height:100vh}.mobile-menu-toggle{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;flex:0 0 42px;border:1px solid #dce6f2;border-radius:12px;background:#fff;color:#173f73;box-shadow:0 2px 8px #17385b10}.sidebar{display:flex;position:fixed;z-index:1001;left:0;top:0;bottom:0;width:min(290px,86vw);height:100dvh;overflow-y:auto;padding:22px 16px;transform:translateX(-105%);transition:transform .25s ease;box-shadow:12px 0 35px #102b5530}.sidebar.mobile-open{transform:translateX(0)}.sidebar .nav-label,.sidebar .nav,.sidebar-bottom{display:flex}.sidebar .nav-label{display:block}.sidebar .brand{padding:0 4px 22px}.sidebar-bottom{display:block;margin-top:auto}.mobile-backdrop{display:block;position:fixed;inset:0;z-index:1000;border:0;border-radius:0;background:rgba(10,24,44,.48)}.main{width:100%;padding:18px 16px 30px}.topbar{gap:8px;margin-bottom:20px}.topbar h1{font-size:22px}.topbar .eyebrow{display:none}.top-actions{gap:8px}.plan{font-size:8px;padding:7px 9px}.welcome{padding:26px 23px;min-height:225px;border-radius:18px}.welcome h2{font-size:26px;max-width:65%}.welcome p{max-width:62%;font-size:12px}.welcome-mascot{width:165px;height:175px;right:3px;bottom:-12px}.welcome-mascot-note{display:none}.subject-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.subject-card{padding:14px}.subject-card b{font-size:12px}.section-title{font-size:17px;margin-top:24px}.auth-card{padding:27px 21px}.note-card{align-items:flex-start}.note-card>button{padding:8px}.content-heading{align-items:flex-start}.dashboard-v2 .analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-v2 .dashboard-columns{grid-template-columns:1fr}.dashboard-v2 .metric strong{font-size:22px!important}}
 @media(max-width:390px){.welcome h2{font-size:23px}.welcome-mascot{width:135px;height:150px}.top-actions .plan{display:none}.subject-card{padding:12px}}
-```css
 /* =================================
    HOLOS MED EDU ADMIN WORKSPACE
 ================================= */
@@ -246,7 +245,7 @@
     min-height: 280px;
   }
 }
-```
+
 /* Unified HOLOS MedEdu Admin Workspace content */
 .admin-overview,.admin-section-info{background:#fff;border:1px solid #e4eaf3;border-radius:16px;padding:24px;color:#203653}
 .admin-overview>p,.admin-section-info>p{color:#64748b;line-height:1.65}
