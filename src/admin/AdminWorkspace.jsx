@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard, BookOpen, Video, FileText, ClipboardList, Users, FileCheck,
   BarChart3, Menu, X, GraduationCap, Wallet, Bell, ShieldCheck, Clipboard,
-  Settings, Download, Layers, CreditCard, RefreshCw, AlertCircle, CheckCircle2
+  Settings, Download, Layers, CreditCard, RefreshCw, AlertCircle, CheckCircle2,
+  ShoppingBag, Package, Plus, Pencil, Trash2, Search
 } from "lucide-react";
 
 const adminSections = [
@@ -11,6 +12,7 @@ const adminSections = [
   { id:"mcqs",label:"MCQ Management",icon:ClipboardList },{ id:"students",label:"Student Management",icon:Users },
   { id:"exams",label:"Exams",icon:FileCheck },{ id:"performance",label:"Performance",icon:BarChart3 },
   { id:"analytics",label:"Analytics",icon:Layers },{ id:"subscriptions",label:"Subscriptions",icon:CreditCard },
+   { id:"shop",label:"HOLOS Shop",icon:ShoppingBag },
   { id:"payments",label:"Payments & Revenue",icon:Wallet },{ id:"notifications",label:"Notifications",icon:Bell },
   { id:"approvals",label:"Content Approval",icon:ShieldCheck },{ id:"activity",label:"Activity Logs",icon:Clipboard },
   { id:"reports",label:"Reports & Export",icon:Download },{ id:"settings",label:"System Settings",icon:Settings }
@@ -141,6 +143,46 @@ function PaymentsFoundation({supabase}){
   </Panel>
  </>;
 }
+
+function ShopManagement({supabase}){
+ const empty={name:"",description:"",category:"Books & Study Materials",price:"",compare_at_price:"",image_url:"",stock_quantity:"0",is_active:false};
+ const categories=["Books & Study Materials","Medical Equipment","Stationery","Digital Products"];
+ const [rows,setRows]=useState([]),[form,setForm]=useState(empty),[editing,setEditing]=useState(null);
+ const [query,setQuery]=useState(""),[busy,setBusy]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ async function load(){setBusy(true);setError("");const {data,error}=await supabase.from("shop_products").select("*").order("created_at",{ascending:false});if(error)setError(error.message);else setRows(data||[]);setBusy(false)}
+ useEffect(()=>{load()},[]);
+ function reset(){setEditing(null);setForm(empty);setNotice("")}
+ function edit(r){setEditing(r.id);setForm({name:r.name||"",description:r.description||"",category:r.category||categories[0],price:String(r.price??""),compare_at_price:r.compare_at_price==null?"":String(r.compare_at_price),image_url:r.image_url||"",stock_quantity:String(r.stock_quantity??0),is_active:!!r.is_active});setNotice("");window.scrollTo({top:0,behavior:"smooth"})}
+ async function save(e){
+  e.preventDefault();setSaving(true);setError("");setNotice("");
+  const payload={name:form.name.trim(),description:form.description.trim()||null,category:form.category,price:Number(form.price),compare_at_price:form.compare_at_price===""?null:Number(form.compare_at_price),image_url:form.image_url.trim()||null,stock_quantity:Number(form.stock_quantity),is_active:!!form.is_active,updated_at:new Date().toISOString()};
+  if(!payload.name||!Number.isFinite(payload.price)||payload.price<0||!Number.isInteger(payload.stock_quantity)||payload.stock_quantity<0||(payload.compare_at_price!==null&&(!Number.isFinite(payload.compare_at_price)||payload.compare_at_price<payload.price))){setError("Check product name, price, stock quantity and compare-at price.");setSaving(false);return}
+  const result=editing?await supabase.from("shop_products").update(payload).eq("id",editing):await supabase.from("shop_products").insert(payload);
+  if(result.error)setError(result.error.message);else{setNotice(editing?"Product updated successfully.":"Product saved successfully.");setForm(empty);setEditing(null);await load()}setSaving(false);
+ }
+ async function toggle(r){setError("");const {error}=await supabase.from("shop_products").update({is_active:!r.is_active,updated_at:new Date().toISOString()}).eq("id",r.id);if(error)setError(error.message);else{setNotice(r.is_active?"Product unpublished.":"Product published in the student Shop.");await load()}}
+ async function remove(r){if(!window.confirm(`Delete "${r.name}"? This cannot be undone.`))return;setError("");const {error}=await supabase.from("shop_products").delete().eq("id",r.id);if(error)setError(error.message);else{setNotice("Product deleted.");if(editing===r.id)reset();await load()}}
+ const filtered=rows.filter(r=>`${r.name} ${r.category} ${r.description||""}`.toLowerCase().includes(query.trim().toLowerCase()));
+ const money=v=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:2}).format(Number(v)||0);
+ return <>
+  <div className="admin-feature-intro"><ShoppingBag/><h2>HOLOS Shop Management</h2><p>Create and manage marketplace products, pricing, stock and publishing. Students can see products marked as published.</p><button className="admin-action" onClick={load} disabled={busy}><RefreshCw size={16}/> Refresh products</button></div>
+  <Panel><h3>{editing?"Edit product":"Add a product"}</h3><form className="admin-form" onSubmit={save}>
+   <label>Product name<input required maxLength="150" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="e.g. Anatomy practical record"/></label>
+   <label>Description<textarea rows="3" value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></label>
+   <label>Category<select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
+   <label>Selling price (₹)<input required type="number" min="0" step="0.01" value={form.price} onChange={e=>setForm({...form,price:e.target.value})}/></label>
+   <label>Original / compare-at price (₹)<input type="number" min="0" step="0.01" value={form.compare_at_price} onChange={e=>setForm({...form,compare_at_price:e.target.value})}/></label>
+   <label>Stock quantity<input required type="number" min="0" step="1" value={form.stock_quantity} onChange={e=>setForm({...form,stock_quantity:e.target.value})}/></label>
+   <label>Product image URL<input type="url" value={form.image_url} onChange={e=>setForm({...form,image_url:e.target.value})} placeholder="https://..."/></label>
+   <label className="admin-check"><input type="checkbox" checked={form.is_active} onChange={e=>setForm({...form,is_active:e.target.checked})}/> Publish product for students</label>
+   <div className="admin-actions"><button className="admin-action" disabled={saving}>{saving?"Saving…":editing?"Save changes":"Add product"}</button>{editing&&<button type="button" className="admin-action" onClick={reset}>Cancel edit</button>}</div>
+  </form>{error&&<p className="admin-error">{error}</p>}{notice&&<p className="admin-success">{notice}</p>}</Panel>
+  <Panel><div className="admin-list-toolbar"><div><h3>Product catalogue</h3><p className="admin-muted">{rows.length} product(s) in database</p></div><label className="admin-form">Search products<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search by name or category"/></label></div>
+   {busy?"Loading products…":filtered.length===0?<p>{rows.length?"No products match your search.":"No products added yet. Add your first product above."}</p>:<div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filtered.map(r=><tr key={r.id}><td><div style={{display:"flex",alignItems:"center",gap:10}}>{r.image_url?<img src={r.image_url} alt="" style={{width:42,height:42,objectFit:"cover",borderRadius:8}}/>:<Package size={22}/>}<b>{r.name}</b></div></td><td>{r.category}</td><td>{money(r.price)}</td><td>{r.stock_quantity}</td><td>{r.is_active?"Published":"Draft"}</td><td><div className="admin-actions"><button type="button" className="admin-action" onClick={()=>edit(r)}><Pencil size={15}/> Edit</button><button type="button" className="admin-action" onClick={()=>toggle(r)}>{r.is_active?"Unpublish":"Publish"}</button><button type="button" className="admin-action" onClick={()=>remove(r)}><Trash2 size={15}/> Delete</button></div></td></tr>)}</tbody></table></div>}
+  </Panel>
+ </>;
+}
+
 function Placeholder({id,Icon}){return <div className="admin-placeholder admin-feature-panel"><Icon size={38}/><h2>{titles[id]}</h2><p>{descriptions[id]||"This module needs additional database tables, secure backend policies and service configuration before it can safely perform live actions."}</p><span className="admin-feature-status">Backend setup required — no mock data</span></div>}
 export default function AdminWorkspace({sections={},supabase,userId}){
  const [activeSection,setActiveSection]=useState("overview"),[mobileOpen,setMobileOpen]=useState(false);
@@ -148,6 +190,7 @@ export default function AdminWorkspace({sections={},supabase,userId}){
  let content=sections[activeSection];
  if(activeSection==="analytics")content=<LiveAnalytics supabase={supabase}/>;
  if(activeSection==="subscriptions")content=<Subscriptions supabase={supabase}/>;
+ if(activeSection==="shop")content=<ShopManagement supabase={supabase}/>;
  if(activeSection==="notifications")content=<Notifications supabase={supabase} userId={userId}/>;
  if(activeSection==="approvals")content=<ContentApproval supabase={supabase}/>;
  if(activeSection==="reports")content=<Reports supabase={supabase}/>;
