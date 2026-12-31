@@ -7,7 +7,8 @@ import medBuddy from "./assets/medbuddy.webp";
 import { supabase, supabaseReady } from "./supabase";
 import { AdminLearningCMS, StudentLearningDashboard } from "./LearningManagement";
 import MedBuddyTutor from "./MedBuddyTutor";
-import { BookOpen, FileText, GraduationCap, LayoutDashboard, LogOut, ShieldCheck, ClipboardList, Search, LockKeyhole, Upload, Clock, FileCheck, UserRound, Bell, Megaphone, CalendarDays, CheckCircle2, Trash2, Menu, X } from "lucide-react";
+import MedGamesHome from "./medgames/MedGamesHome";
+import { BookOpen, FileText, GraduationCap, LayoutDashboard, LogOut, ShieldCheck, ClipboardList, Search, LockKeyhole, Upload, Clock, FileCheck, UserRound, Bell, Megaphone, CalendarDays, CheckCircle2, Trash2, Menu, X, Gamepad2 } from "lucide-react";
 
 const SUBJECTS = ["Anatomy", "Physiology", "Biochemistry", "Pathology", "Microbiology"];
 const DEFAULT_ACADEMIC_LEVELS = ["1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year", "Internship", "Other"];
@@ -250,6 +251,7 @@ export default function App() {
       <button className={tab==="Progress"?"nav active":"nav"} onClick={()=>setTab("Progress")}><ClipboardList size={18}/> My Progress</button>
       <button className={tab==="Study Planner"?"nav active":"nav"} onClick={()=>setTab("Study Planner")}><CalendarDays size={18}/> Study Planner</button>
       <button className={tab==="MCQ Practice"?"nav active":"nav"} onClick={()=>setTab("MCQ Practice")}><ClipboardList size={18}/> MCQ Practice</button>
+      <button className={tab==="MedGames"?"nav active":"nav"} onClick={()=>setTab("MedGames")}><Gamepad2 size={18}/> HOLOS MedGames</button>
       <button className={tab==="Exams"?"nav active":"nav"} onClick={()=>setTab("Exams")}><FileCheck size={18}/> Online Exams</button>
       <button className={tab==="Performance"?"nav active":"nav"} onClick={()=>setTab("Performance")}><GraduationCap size={18}/> Performance</button>
       {isAdmin && <><div className="nav-label">MANAGEMENT</div>
@@ -281,6 +283,7 @@ export default function App() {
       {tab==="Progress" && <ProgressTracker chapters={chapters} completedChapterIds={completedChapterIds} loading={progressLoading} savingId={progressSaving} onToggle={toggleChapterProgress} onRefresh={()=>loadStudyProgress(profile?.course_id)} subjectNames={courseSubjects.map(item=>item.name)}/>}
       {tab==="Study Planner" && <StudyPlanner userId={session.user.id} setNotice={setNotice}/> }
       {tab==="MCQ Practice" && <MCQPractice userId={session.user.id} courseId={profile?.course_id} courseSubjects={courseSubjects}/>}
+      {tab==="MedGames" && <MedGamesHome profile={profile} course={courseOptions.find(item => item.id === profile?.course_id)} />}
       {tab==="Exams" && <ExamCenter userId={session.user.id} courseId={profile?.course_id}/>}
       {tab==="Performance" && <PerformanceDashboard userId={session.user.id} completedChapterIds={completedChapterIds} chapters={chapters}/>}
       {tab==="Admin Workspace" && isAdmin && <AdminWorkspace supabase={supabase} userId={session.user.id} sections={{
