@@ -43,6 +43,7 @@ export default function MultiplayerArena({ profile, onExit }) {
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [speakerEnabled, setSpeakerEnabled] = useState(true);
   const [voiceStatus, setVoiceStatus] = useState("Voice off");
+  const [voicePeerStates, setVoicePeerStates] = useState({});
   const localStreamRef = useRef(null);
   const peerConnectionsRef = useRef(new Map());
   const remoteAudioRef = useRef(new Map());
@@ -85,6 +86,8 @@ export default function MultiplayerArena({ profile, onExit }) {
     localStreamRef.current?.getTracks().forEach(track => track.stop());
     peerConnectionsRef.current.forEach(pc => pc.close());
     peerConnectionsRef.current.clear();
+    remoteAudioRef.current.forEach(audio => { audio.srcObject = null; audio.remove(); });
+    remoteAudioRef.current.clear();
   }, []);
 
   // Phase 6: load the signed-in player's cloud match history. Local history
@@ -285,6 +288,23 @@ export default function MultiplayerArena({ profile, onExit }) {
       if (!payload?.id || payload.userId === user.id) return;
       setChatMessages(prev => [...prev.slice(-99), payload]);
     });
+    channel.on("broadcast", { event: "voice-state" }, ({ payload }) => {
+      if (!payload?.userId || payload.userId === user.id) return;
+      setVoicePeerStates(prev => ({
+        ...prev,
+        [payload.userId]: { enabled: Boolean(payload.enabled), muted: Boolean(payload.muted), updatedAt: Date.now() }
+      }));
+      if (payload.enabled && localStreamRef.current && user.id < payload.userId && !peerConnectionsRef.current.has(payload.userId)) {
+        createVoicePeer(payload.userId, true);
+      }
+      if (!payload.enabled) {
+        const pc = peerConnectionsRef.current.get(payload.userId);
+        if (pc) { pc.close(); peerConnectionsRef.current.delete(payload.userId); }
+        const audio = remoteAudioRef.current.get(payload.userId);
+        if (audio) { audio.srcObject = null; audio.remove(); remoteAudioRef.current.delete(payload.userId); }
+        pendingIceCandidatesRef.current.delete(payload.userId);
+      }
+    });
     channel.on("broadcast", { event: "voice-ready" }, ({ payload }) => {
       if (payload?.userId && localStreamRef.current && user.id < payload.userId && !peerConnectionsRef.current.has(payload.userId)) createVoicePeer(payload.userId, true);
     });
@@ -373,8 +393,14 @@ export default function MultiplayerArena({ profile, onExit }) {
       audio.play().catch(() => setVoiceStatus("Voice connected. Tap the speaker button if audio is blocked by your browser."));
     };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "connected") setVoiceStatus("Voice connected");
-      else if (pc.connectionState === "connecting") setVoiceStatus("Connecting voice…");
+      if (pc.connectionState === "connected") {
+        setVoiceStatus("Voice connected");
+        setVoicePeerStates(prev => ({ ...prev, [remoteUserId]: { ...(prev[remoteUserId] || {}), connected: true } }));
+      }
+      else if (pc.connectionState === "connecting") {
+        setVoiceStatus("Connecting voice…");
+        setVoicePeerStates(prev => ({ ...prev, [remoteUserId]: { ...(prev[remoteUserId] || {}), connected: false } }));
+      }
       else if (pc.connectionState === "failed") {
         setVoiceStatus("Voice connection failed. Try leaving and rejoining voice.");
         pc.close();
@@ -383,6 +409,7 @@ export default function MultiplayerArena({ profile, onExit }) {
         if (audio) { audio.srcObject = null; audio.remove(); remoteAudioRef.current.delete(remoteUserId); }
       } else if (pc.connectionState === "disconnected") {
         setVoiceStatus("Voice temporarily disconnected. Waiting for network recovery…");
+        setVoicePeerStates(prev => ({ ...prev, [remoteUserId]: { ...(prev[remoteUserId] || {}), connected: false } }));
       }
     };
     pc.oniceconnectionstatechange = () => {
@@ -410,6 +437,7 @@ export default function MultiplayerArena({ profile, onExit }) {
   async function toggleVoice() {
     if (voiceStartingRef.current) return;
     if (voiceEnabled) {
+      await channelRef.current?.send({ type: "broadcast", event: "voice-state", payload: { userId: userIdRef.current, enabled: false, muted: false } });
       localStreamRef.current?.getTracks().forEach(track => track.stop());
       localStreamRef.current = null;
       peerConnectionsRef.current.forEach(pc => pc.close()); peerConnectionsRef.current.clear();
@@ -427,6 +455,8 @@ export default function MultiplayerArena({ profile, onExit }) {
       localStreamRef.current = stream;
       stream.getAudioTracks().forEach(track => { track.enabled = true; });
       setVoiceEnabled(true); setVoiceMuted(false); setVoiceStatus("Microphone ready. Connecting to players…");
+      const voiceStateStatus = await channelRef.current.send({ type: "broadcast", event: "voice-state", payload: { userId: userIdRef.current, enabled: true, muted: false } });
+      if (voiceStateStatus !== "ok") throw new Error(`Could not share voice status (${voiceStateStatus}).`);
       const readyStatus = await channelRef.current.send({ type: "broadcast", event: "voice-ready", payload: { userId: userIdRef.current } });
       if (readyStatus !== "ok") throw new Error(`Could not announce voice availability (${readyStatus}).`);
       // Mesh voice is suitable for small rooms (up to 8 players). Initiator is
@@ -448,6 +478,7 @@ export default function MultiplayerArena({ profile, onExit }) {
     const next = !voiceMuted;
     localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next; });
     setVoiceMuted(next); setVoiceStatus(next ? "Microphone muted" : "Mic connected");
+    void channelRef.current?.send({ type: "broadcast", event: "voice-state", payload: { userId: userIdRef.current, enabled: true, muted: next } });
   }
 
   function toggleSpeaker() {
@@ -483,6 +514,15 @@ export default function MultiplayerArena({ profile, onExit }) {
     return <section className="mg-communication" aria-label="Player communication">
       <div className="mg-comm-head"><div><MessageCircle size={17}/><b>Room chat</b><span>{players.length} players</span></div><div className="mg-voice-controls"><button type="button" onClick={toggleVoice} title={voiceEnabled ? "Turn voice off" : "Join voice chat"}>{voiceEnabled ? <Mic size={16}/> : <MicOff size={16}/>} {voiceEnabled ? "Voice on" : "Join voice"}</button>{voiceEnabled && <><button type="button" onClick={toggleMute} title={voiceMuted ? "Unmute microphone" : "Mute microphone"}>{voiceMuted ? <MicOff size={16}/> : <Mic size={16}/>}</button><button type="button" onClick={toggleSpeaker} title={speakerEnabled ? "Mute speakers" : "Enable speakers"}>{speakerEnabled ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button></>}</div></div>
       <p className="mg-voice-status">{voiceStatus} · Voice is peer-to-peer; microphone starts only when you tap Join voice.</p>
+      {players.length > 1 && <div className="mg-voice-participants" aria-label="Voice participant status">
+        {players.filter(player => player.user_id !== userIdRef.current).map(player => {
+          const peer = voicePeerStates[player.user_id] || {};
+          const label = !peer.enabled ? "Voice off" : peer.muted ? "Muted" : peer.connected ? "Connected" : "Connecting";
+          return <span className={`mg-voice-participant ${peer.connected && peer.enabled ? "is-connected" : ""}`} key={player.user_id}>
+            <i aria-hidden="true" />{player.name}: {label}
+          </span>;
+        })}
+      </div>}
       <div className="mg-chat-feed" aria-live="polite">{chatMessages.length ? chatMessages.slice(-30).map(item => <div className={`mg-chat-message ${item.userId === userIdRef.current ? "mine" : ""}`} key={item.id}><b>{item.userId === userIdRef.current ? "You" : item.name}</b><span>{item.text}</span><small>{new Date(item.sentAt).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}</small></div>) : <p className="mg-chat-empty">Say hello to your room players.</p>}</div>
       <form className="mg-chat-form" onSubmit={sendChatMessage}><input value={chatDraft} onChange={e => setChatDraft(e.target.value)} maxLength={500} placeholder="Message your players…" aria-label="Chat message"/><button type="submit" disabled={!chatDraft.trim()} aria-label="Send message"><Send size={16}/></button></form>
     </section>;
@@ -496,7 +536,7 @@ export default function MultiplayerArena({ profile, onExit }) {
     peerConnectionsRef.current.forEach(pc => pc.close()); peerConnectionsRef.current.clear();
     remoteAudioRef.current.forEach(audio => { audio.srcObject = null; audio.remove(); }); remoteAudioRef.current.clear();
     pendingIceCandidatesRef.current.clear();
-    setVoiceEnabled(false); setVoiceMuted(false); setVoiceStatus("Voice off"); setChatMessages([]); setChatDraft("");
+    setVoiceEnabled(false); setVoiceMuted(false); setVoiceStatus("Voice off"); setVoicePeerStates({}); setChatMessages([]); setChatDraft("");
     setPlayers([]); setScores({}); setQuestionIndex(0); setSelected(null); setFinished(false);
     setDeadlineAt(null); deadlineRef.current = null; advanceLockRef.current = false;
     setRoomCode(""); setConnection("idle"); setMode("menu"); setMessage(""); setIsHost(false); secureMatchIdRef.current = null; secureQuestionOrderRef.current = null;
@@ -786,7 +826,7 @@ export default function MultiplayerArena({ profile, onExit }) {
       </div>}
       <button className="mg-primary-action" disabled={!isHost || players.length < 2} onClick={startMatch}>{isHost ? (players.length < 2 ? "Waiting for opponent…" : `Start battle · ${players.length} players`) : "Waiting for host to start"}</button>
       {message && <p className="mg-multi-message">{message}</p>}
-      <CommunicationPanel/>
+      {CommunicationPanel()}
     </div>
   </section>;
 
@@ -818,7 +858,7 @@ export default function MultiplayerArena({ profile, onExit }) {
     {finished ? <div className="mg-lobby-card mg-result-card"><span className="mg-live-label">MATCH COMPLETE</span><h2>{resultHeading}</h2><p>{teamBattle ? "Final team standings" : "Final player standings"}</p>{teamBattle && <div className="mg-final-teams">{teamTotals.map((team, index) => <div className={`mg-final-team ${index === 0 && !teamDraw ? "winner" : ""}`} key={team.name}><b>{team.name}{index === 0 && !teamDraw ? " · WINNER" : ""}</b><strong>{team.score} XP</strong></div>)}</div>}{ranked.map((p, index) => <div className="mg-score-row" key={p.user_id}><b>#{index + 1} {p.name}{p.user_id === userIdRef.current ? " (You)" : ""}{teams[p.user_id] ? ` · ${teams[p.user_id]}` : ""}</b><strong>{p.score} XP</strong></div>)}<div className="mg-result-history"><h3>Your recent matches</h3>{matchHistory.length === 0 ? <p>No saved matches on this device yet.</p> : matchHistory.slice(0, 5).map((item) => <div className="mg-score-row" key={item.id}><span>{item.mode} · {item.subject} · {item.result}</span><b>{item.myScore} XP</b></div>)}<small>Signed-in match history syncs across devices after the Phase 6 database migration is applied. Local history remains available as a fallback.</small></div><div className="mg-result-actions">{isHost && <button className="mg-primary-action" onClick={startMatch}>Play rematch</button>}<button className="mg-secondary-action" onClick={leaveRoom}>Back to Games</button></div>{!isHost && <p className="mg-wait-host">The host can start a rematch while both players remain connected.</p>}</div> : <>
       <div className="mg-battle-top"><div><span>LIVE BATTLE · ROOM {roomCode}</span><h2>{currentQuestion.subject} Showdown</h2></div><div className="mg-timer">00:{String(seconds).padStart(2,"0")}</div></div>
       <div className="mg-battle-layout"><div className="mg-question-card"><div className="mg-question-meta">QUESTION {questionIndex+1} OF {questionOrder.length}<span>{currentQuestion.subject}</span></div><h3>{currentQuestion.question}</h3><div className="mg-answer-grid">{currentQuestion.options.map((option,index) => <button key={option} disabled={selected !== null} className={selected === index ? (answerResult ? (answerResult.correct ? "correct" : "wrong") : "") : selected !== null && answerResult?.correctOption === index ? "correct" : ""} onClick={() => submitAnswer(index)}>{String.fromCharCode(65+index)} <span>{option}</span></button>)}</div>{selected !== null && <div className="mg-explanation"><b>{Boolean(answerResult?.correct) ? "Correct! +100 points" : selected === -1 ? "Time's up!" : "Not quite"}</b><p>{currentQuestion.explanation}</p></div>}</div>
-      <aside className="mg-live-scores"><h3><Users size={17}/> Live scores</h3>{teamBattle && <div className="mg-live-team-scores"><b>Team standings</b>{teamTotals.map(team => <div className="mg-score-row" key={team.name}><span>{team.name}</span><b>{team.score}</b></div>)}</div>}{ranked.map(p => <div className="mg-score-row" key={p.user_id}><span>{p.name}{p.user_id === userIdRef.current ? " (You)" : ""}</span><b>{p.score}</b></div>)}<div className="mg-score-hint">Correct answer: +100 points</div>{message && <p className="mg-multi-message" role="status">{message}</p>}{isHost && <button className="mg-primary-action" disabled={(selected === null && seconds > 0) || advanceLockRef.current} onClick={nextQuestion}>{advanceLockRef.current ? "Advancing…" : questionIndex === questionOrder.length-1 ? "Finish match" : "Next question"}</button>}{!isHost && <p className="mg-wait-host">Waiting for host to continue…</p>}</aside></div><CommunicationPanel/>
+      <aside className="mg-live-scores"><h3><Users size={17}/> Live scores</h3>{teamBattle && <div className="mg-live-team-scores"><b>Team standings</b>{teamTotals.map(team => <div className="mg-score-row" key={team.name}><span>{team.name}</span><b>{team.score}</b></div>)}</div>}{ranked.map(p => <div className="mg-score-row" key={p.user_id}><span>{p.name}{p.user_id === userIdRef.current ? " (You)" : ""}</span><b>{p.score}</b></div>)}<div className="mg-score-hint">Correct answer: +100 points</div>{message && <p className="mg-multi-message" role="status">{message}</p>}{isHost && <button className="mg-primary-action" disabled={(selected === null && seconds > 0) || advanceLockRef.current} onClick={nextQuestion}>{advanceLockRef.current ? "Advancing…" : questionIndex === questionOrder.length-1 ? "Finish match" : "Next question"}</button>}{!isHost && <p className="mg-wait-host">Waiting for host to continue…</p>}</aside></div>{CommunicationPanel()}
     </>}
   </section>;
 }
