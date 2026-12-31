@@ -25,3 +25,17 @@
 .mg-voice-participant.is-connected{border-color:#bde7d2;background:#f1fbf6;color:#18734f}
 .mg-voice-participant.is-connected i{background:#20b981;box-shadow:0 0 0 3px rgba(32,185,129,.12)}
 @media(max-width:520px){.mg-voice-participants{gap:5px}.mg-voice-participant{font-size:9px}}
+
+/* HOLOS MedGames Communication 3.0 audio controls */
+.mg-volume-control{display:flex;align-items:center;gap:10px;margin:8px 0 12px;color:#526b86;font-size:10px;font-weight:750}
+.mg-volume-control input{flex:1;min-width:90px;accent-color:#1769c2}
+.mg-volume-control b{min-width:34px;text-align:right;color:#245d94;font-variant-numeric:tabular-nums}
+.mg-voice-status{overflow-wrap:anywhere}
+
+
+/* HOLOS MedGames Communication 4.0 microphone device selector */
+.mg-audio-device-control{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 10px;color:#526b86;font-size:10px;font-weight:750}
+.mg-audio-device-control select{flex:1;min-width:170px;min-height:36px;padding:0 10px;border:1px solid #cbdced;border-radius:9px;background:#fff;color:#244363;font-size:11px;font-weight:650}
+.mg-audio-device-control select:disabled{opacity:.6;cursor:wait}
+.mg-audio-device-control small{color:#2877c6;font-size:10px}
+@media(max-width:520px){.mg-audio-device-control{align-items:stretch;flex-direction:column;gap:6px}.mg-audio-device-control select{width:100%;min-width:0}}

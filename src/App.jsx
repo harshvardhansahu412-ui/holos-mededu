@@ -8,7 +8,7 @@ import { supabase, supabaseReady } from "./supabase";
 import { AdminLearningCMS, StudentLearningDashboard } from "./LearningManagement";
 import MedBuddyTutor from "./MedBuddyTutor";
 import MedGamesHome from "./medgames/MedGamesHome";
-import { BookOpen, FileText, GraduationCap, LayoutDashboard, LogOut, ShieldCheck, ClipboardList, Search, LockKeyhole, Upload, Clock, FileCheck, UserRound, Bell, Megaphone, CalendarDays, CheckCircle2, Trash2, Menu, X, Gamepad2 } from "lucide-react";
+import { BookOpen, FileText, GraduationCap, LayoutDashboard, LogOut, ShieldCheck, ClipboardList, Search, LockKeyhole, Upload, Clock, FileCheck, UserRound, Bell, Megaphone, CalendarDays, CheckCircle2, Trash2, Menu, X, Gamepad2, ShoppingBag } from "lucide-react";
 
 const SUBJECTS = ["Anatomy", "Physiology", "Biochemistry", "Pathology", "Microbiology"];
 const DEFAULT_ACADEMIC_LEVELS = ["1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year", "Internship", "Other"];
@@ -252,6 +252,7 @@ export default function App() {
       <button className={tab==="Study Planner"?"nav active":"nav"} onClick={()=>setTab("Study Planner")}><CalendarDays size={18}/> Study Planner</button>
       <button className={tab==="MCQ Practice"?"nav active":"nav"} onClick={()=>setTab("MCQ Practice")}><ClipboardList size={18}/> MCQ Practice</button>
       <button className={tab==="MedGames"?"nav active":"nav"} onClick={()=>setTab("MedGames")}><Gamepad2 size={18}/> HOLOS MedGames</button>
+      <button className={tab==="Shop"?"nav active":"nav"} onClick={()=>setTab("Shop")}><ShoppingBag size={18}/> HOLOS Shop</button>
       <button className={tab==="Exams"?"nav active":"nav"} onClick={()=>setTab("Exams")}><FileCheck size={18}/> Online Exams</button>
       <button className={tab==="Performance"?"nav active":"nav"} onClick={()=>setTab("Performance")}><GraduationCap size={18}/> Performance</button>
       {isAdmin && <><div className="nav-label">MANAGEMENT</div>
@@ -284,6 +285,7 @@ export default function App() {
       {tab==="Study Planner" && <StudyPlanner userId={session.user.id} setNotice={setNotice}/> }
       {tab==="MCQ Practice" && <MCQPractice userId={session.user.id} courseId={profile?.course_id} courseSubjects={courseSubjects}/>}
       {tab==="MedGames" && <MedGamesHome profile={profile} course={courseOptions.find(item => item.id === profile?.course_id)} />}
+      {tab==="Shop" && <ShopHome />}
       {tab==="Exams" && <ExamCenter userId={session.user.id} courseId={profile?.course_id}/>}
       {tab==="Performance" && <PerformanceDashboard userId={session.user.id} completedChapterIds={completedChapterIds} chapters={chapters}/>}
       {tab==="Admin Workspace" && isAdmin && <AdminWorkspace supabase={supabase} userId={session.user.id} sections={{
@@ -302,6 +304,58 @@ export default function App() {
 
 
 
+
+function ShopHome() {
+  const categories = [
+    { title: "Books & Study Materials", description: "Medical textbooks, reference books and learning resources.", icon: "📚" },
+    { title: "Medical Equipment", description: "Useful instruments and practical learning essentials.", icon: "🩺" },
+    { title: "Stationery", description: "Study stationery and everyday academic supplies.", icon: "✏️" },
+    { title: "Digital Products", description: "Digital notes, guides and downloadable study resources.", icon: "💻" }
+  ];
+
+  return <section className="holos-shop">
+    <style>{`
+      .holos-shop{color:#183454}
+      .holos-shop .shop-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:30px 32px;border-radius:20px;background:linear-gradient(120deg,#102f5b 0%,#145b91 58%,#1689b8 100%);color:#fff}
+      .holos-shop .shop-kicker{display:inline-block;margin-bottom:10px;color:#b9e5ff;font-size:11px;font-weight:800;letter-spacing:1.5px}
+      .holos-shop .shop-hero h2{margin:0 0 9px;color:#fff;font-size:clamp(25px,3vw,34px)}
+      .holos-shop .shop-hero p{max-width:590px;margin:0;color:#e0effb;line-height:1.6}
+      .holos-shop .shop-hero-icon{display:grid;place-items:center;flex:0 0 86px;width:86px;height:86px;border:1px solid #ffffff45;border-radius:24px;background:#ffffff18}
+      .holos-shop .shop-section-heading{display:flex;align-items:end;justify-content:space-between;gap:12px;margin:26px 0 14px}
+      .holos-shop .shop-section-heading h3{margin:0 0 5px;color:#183454}
+      .holos-shop .shop-section-heading p{margin:0;color:#718096;font-size:13px}
+      .holos-shop .shop-coming{padding:5px 10px;border-radius:20px;background:#e8f3ff;color:#23649b;font-size:11px;font-weight:800;letter-spacing:.5px;white-space:nowrap}
+      .holos-shop .shop-category-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+      .holos-shop .shop-category{min-width:0;padding:19px;background:#fff;border:1px solid #e5eaf2;border-radius:15px}
+      .holos-shop .shop-category-icon{display:grid;place-items:center;width:43px;height:43px;margin-bottom:14px;border-radius:12px;background:#edf5fc;font-size:22px}
+      .holos-shop .shop-category h4{margin:0 0 7px;color:#183454;font-size:15px}
+      .holos-shop .shop-category p{margin:0;color:#718096;font-size:12px;line-height:1.55}
+      .holos-shop .shop-note{margin-top:18px;padding:15px 17px;border:1px solid #dce9f5;border-radius:12px;background:#f5f9fd;color:#52677e;font-size:13px;line-height:1.55}
+      @media(max-width:900px){.holos-shop .shop-category-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      @media(max-width:560px){.holos-shop .shop-hero{padding:23px 20px}.holos-shop .shop-hero-icon{display:none}.holos-shop .shop-category-grid{grid-template-columns:1fr}.holos-shop .shop-section-heading{align-items:start;flex-direction:column}}
+    `}</style>
+    <div className="shop-hero">
+      <div>
+        <span className="shop-kicker">HOLOS MEDEDU MARKETPLACE</span>
+        <h2>Welcome to HOLOS Shop</h2>
+        <p>Explore academic essentials and useful resources for your medical learning journey. The marketplace is being prepared.</p>
+      </div>
+      <div className="shop-hero-icon"><ShoppingBag size={43}/></div>
+    </div>
+    <div className="shop-section-heading">
+      <div><h3>Explore categories</h3><p>Product categories planned for the HOLOS marketplace.</p></div>
+      <span className="shop-coming">COMING SOON</span>
+    </div>
+    <div className="shop-category-grid">
+      {categories.map(category=><article className="shop-category" key={category.title}>
+        <div className="shop-category-icon" aria-hidden="true">{category.icon}</div>
+        <h4>{category.title}</h4>
+        <p>{category.description}</p>
+      </article>)}
+    </div>
+    <div className="shop-note">Shopping, cart, payments and order tracking will become available after the marketplace catalogue and checkout are connected.</div>
+  </section>;
+}
 
 function DashboardOverview({profile,notes,chapters,completedChapterIds,userId,setTab,setSubject,subjectNames=[]}) {
   const [mcqCount,setMcqCount]=useState(0);

@@ -42,6 +42,13 @@ export default function MultiplayerArena({ profile, onExit }) {
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [speakerEnabled, setSpeakerEnabled] = useState(true);
+  const [speakerVolume, setSpeakerVolume] = useState(1);
+  const [audioInputs, setAudioInputs] = useState([]);
+  const [selectedAudioInputId, setSelectedAudioInputId] = useState("default");
+  const [audioDeviceBusy, setAudioDeviceBusy] = useState(false);
+  const [voiceNetwork, setVoiceNetwork] = useState("Not connected");
+  const voiceEnabledRef = useRef(false);
+  const reconnectTimersRef = useRef(new Map());
   const [voiceStatus, setVoiceStatus] = useState("Voice off");
   const [voicePeerStates, setVoicePeerStates] = useState({});
   const localStreamRef = useRef(null);
@@ -65,6 +72,33 @@ export default function MultiplayerArena({ profile, onExit }) {
   const currentQuestion = serverQuestion ? { subject: serverQuestion.subject, question: serverQuestion.prompt, options: serverQuestion.options || [], explanation: serverQuestion.explanation || "" } : (QUESTIONS[questionOrder[questionIndex] ?? questionIndex] || QUESTIONS[0]);
   const myScore = scores[userIdRef.current] || 0;
 
+  async function refreshAudioInputs() {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices.filter(device => device.kind === "audioinput");
+      setAudioInputs(inputs.map((device, index) => ({
+        deviceId: device.deviceId || "default",
+        label: device.label || `Microphone ${index + 1}`,
+      })));
+      if (inputs.length && !inputs.some(device => device.deviceId === selectedAudioInputId)) {
+        setSelectedAudioInputId(inputs[0].deviceId || "default");
+      }
+    } catch (error) {
+      console.warn("Could not list microphone devices", error);
+    }
+  }
+
+  useEffect(() => {
+    if (!voiceEnabled) return;
+    refreshAudioInputs();
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices?.addEventListener) return;
+    const onDeviceChange = () => refreshAudioInputs();
+    mediaDevices.addEventListener("devicechange", onDeviceChange);
+    return () => mediaDevices.removeEventListener("devicechange", onDeviceChange);
+  }, [voiceEnabled]);
+
   function syncServerClock(snapshot) {
     const serverNow = snapshot?.serverNow ? new Date(snapshot.serverNow).getTime() : NaN;
     if (Number.isFinite(serverNow)) {
@@ -86,6 +120,8 @@ export default function MultiplayerArena({ profile, onExit }) {
     localStreamRef.current?.getTracks().forEach(track => track.stop());
     peerConnectionsRef.current.forEach(pc => pc.close());
     peerConnectionsRef.current.clear();
+    reconnectTimersRef.current.forEach(timer => clearTimeout(timer));
+    reconnectTimersRef.current.clear();
     remoteAudioRef.current.forEach(audio => { audio.srcObject = null; audio.remove(); });
     remoteAudioRef.current.clear();
   }, []);
@@ -390,11 +426,16 @@ export default function MultiplayerArena({ profile, onExit }) {
       }
       audio.srcObject = event.streams?.[0] || new MediaStream([event.track]);
       audio.muted = !speakerEnabled;
+      audio.volume = speakerVolume;
       audio.play().catch(() => setVoiceStatus("Voice connected. Tap the speaker button if audio is blocked by your browser."));
     };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
         setVoiceStatus("Voice connected");
+        setVoiceNetwork("Connected");
+        const retryTimer = reconnectTimersRef.current.get(remoteUserId);
+        if (retryTimer) clearTimeout(retryTimer);
+        reconnectTimersRef.current.delete(remoteUserId);
         setVoicePeerStates(prev => ({ ...prev, [remoteUserId]: { ...(prev[remoteUserId] || {}), connected: true } }));
       }
       else if (pc.connectionState === "connecting") {
@@ -402,18 +443,42 @@ export default function MultiplayerArena({ profile, onExit }) {
         setVoicePeerStates(prev => ({ ...prev, [remoteUserId]: { ...(prev[remoteUserId] || {}), connected: false } }));
       }
       else if (pc.connectionState === "failed") {
-        setVoiceStatus("Voice connection failed. Try leaving and rejoining voice.");
+        setVoiceStatus("Voice connection failed. Attempting to reconnect…");
+        setVoiceNetwork("Reconnecting");
+        if (userIdRef.current < remoteUserId && voiceEnabledRef.current && !reconnectTimersRef.current.has(remoteUserId)) {
+          const retryTimer = window.setTimeout(() => {
+            reconnectTimersRef.current.delete(remoteUserId);
+            if (!voiceEnabledRef.current || !channelRef.current) return;
+            const old = peerConnectionsRef.current.get(remoteUserId);
+            if (old) { old.close(); peerConnectionsRef.current.delete(remoteUserId); }
+            createVoicePeer(remoteUserId, true);
+          }, 1800);
+          reconnectTimersRef.current.set(remoteUserId, retryTimer);
+        }
         pc.close();
         peerConnectionsRef.current.delete(remoteUserId);
         const audio = remoteAudioRef.current.get(remoteUserId);
         if (audio) { audio.srcObject = null; audio.remove(); remoteAudioRef.current.delete(remoteUserId); }
       } else if (pc.connectionState === "disconnected") {
-        setVoiceStatus("Voice temporarily disconnected. Waiting for network recovery…");
+        setVoiceStatus("Voice temporarily disconnected. Trying to recover…");
+        setVoiceNetwork("Reconnecting");
+        if (!reconnectTimersRef.current.has(remoteUserId) && userIdRef.current < remoteUserId) {
+          const retryTimer = window.setTimeout(() => {
+            reconnectTimersRef.current.delete(remoteUserId);
+            if (!voiceEnabledRef.current || !channelRef.current) return;
+            const old = peerConnectionsRef.current.get(remoteUserId);
+            if (old && old.connectionState !== "connected") { old.close(); peerConnectionsRef.current.delete(remoteUserId); }
+            createVoicePeer(remoteUserId, true);
+          }, 1800);
+          reconnectTimersRef.current.set(remoteUserId, retryTimer);
+        }
         setVoicePeerStates(prev => ({ ...prev, [remoteUserId]: { ...(prev[remoteUserId] || {}), connected: false } }));
       }
     };
     pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === "failed") setVoiceStatus("Voice network path failed. A TURN relay may be required on this network.");
+      if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") setVoiceNetwork("Good");
+      else if (pc.iceConnectionState === "checking") setVoiceNetwork("Checking");
+      else if (pc.iceConnectionState === "failed") { setVoiceNetwork("Poor · relay may be needed"); setVoiceStatus("Voice network path failed. A TURN relay may be required on this network."); }
     };
     peerConnectionsRef.current.set(remoteUserId, pc);
     if (shouldOffer) {
@@ -444,17 +509,23 @@ export default function MultiplayerArena({ profile, onExit }) {
       remoteAudioRef.current.forEach(audio => { audio.srcObject = null; audio.remove(); });
       remoteAudioRef.current.clear();
       pendingIceCandidatesRef.current.clear();
-      setVoiceEnabled(false); setVoiceMuted(false); setVoiceStatus("Voice off");
+      voiceEnabledRef.current = false;
+      reconnectTimersRef.current.forEach(timer => clearTimeout(timer)); reconnectTimersRef.current.clear();
+      setVoiceEnabled(false); setVoiceMuted(false); setVoiceStatus("Voice off"); setVoiceNetwork("Not connected");
       return;
     }
     voiceStartingRef.current = true;
     try {
       if (!channelRef.current || connection !== "connected") throw new Error("Join a multiplayer room before enabling voice chat.");
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access is not supported in this browser or page context.");
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+      const audio = { echoCancellation: true, noiseSuppression: true };
+      if (selectedAudioInputId && selectedAudioInputId !== "default") audio.deviceId = { exact: selectedAudioInputId };
+      const stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
       localStreamRef.current = stream;
+      await refreshAudioInputs();
       stream.getAudioTracks().forEach(track => { track.enabled = true; });
-      setVoiceEnabled(true); setVoiceMuted(false); setVoiceStatus("Microphone ready. Connecting to players…");
+      voiceEnabledRef.current = true;
+      setVoiceEnabled(true); setVoiceMuted(false); setVoiceStatus("Microphone ready. Connecting to players…"); setVoiceNetwork("Connecting");
       const voiceStateStatus = await channelRef.current.send({ type: "broadcast", event: "voice-state", payload: { userId: userIdRef.current, enabled: true, muted: false } });
       if (voiceStateStatus !== "ok") throw new Error(`Could not share voice status (${voiceStateStatus}).`);
       const readyStatus = await channelRef.current.send({ type: "broadcast", event: "voice-ready", payload: { userId: userIdRef.current } });
@@ -467,10 +538,51 @@ export default function MultiplayerArena({ profile, onExit }) {
     } catch (voiceError) {
       localStreamRef.current?.getTracks().forEach(track => track.stop());
       localStreamRef.current = null;
+      voiceEnabledRef.current = false;
       setVoiceEnabled(false);
-      setVoiceStatus(voiceError.message || "Microphone permission denied");
+      setVoiceStatus(voiceError.message || "Microphone permission denied"); setVoiceNetwork("Not connected");
     } finally {
       voiceStartingRef.current = false;
+    }
+  }
+
+  async function changeAudioInput(deviceId) {
+    if (!deviceId || deviceId === selectedAudioInputId) return;
+    if (!voiceEnabled || !navigator.mediaDevices?.getUserMedia) {
+      setSelectedAudioInputId(deviceId);
+      return;
+    }
+    setAudioDeviceBusy(true);
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: deviceId === "default" ? undefined : { exact: deviceId },
+          echoCancellation: true,
+          noiseSuppression: true,
+        },
+        video: false,
+      });
+      const nextTrack = nextStream.getAudioTracks()[0];
+      if (!nextTrack) throw new Error("The selected microphone did not provide an audio track.");
+      nextTrack.enabled = !voiceMuted;
+      const previousStream = localStreamRef.current;
+      const replacements = [];
+      peerConnectionsRef.current.forEach(pc => {
+        pc.getSenders().filter(sender => sender.track?.kind === "audio").forEach(sender => {
+          replacements.push(sender.replaceTrack(nextTrack));
+        });
+      });
+      await Promise.all(replacements);
+      localStreamRef.current = nextStream;
+      previousStream?.getTracks().forEach(track => track.stop());
+      setSelectedAudioInputId(deviceId);
+      setVoiceStatus("Microphone changed successfully");
+      await refreshAudioInputs();
+    } catch (error) {
+      setVoiceStatus(error.message || "Could not switch microphone. Keeping the current device.");
+      console.warn("Microphone switch failed", error);
+    } finally {
+      setAudioDeviceBusy(false);
     }
   }
 
@@ -483,8 +595,14 @@ export default function MultiplayerArena({ profile, onExit }) {
 
   function toggleSpeaker() {
     const next = !speakerEnabled;
-    remoteAudioRef.current.forEach(audio => { audio.muted = !next; });
+    remoteAudioRef.current.forEach(audio => { audio.muted = !next; audio.volume = speakerVolume; });
     setSpeakerEnabled(next);
+  }
+
+  function changeSpeakerVolume(value) {
+    const volume = Math.max(0, Math.min(1, Number(value)));
+    setSpeakerVolume(volume);
+    remoteAudioRef.current.forEach(audio => { audio.volume = volume; });
   }
 
   async function sendChatMessage(event) {
@@ -513,7 +631,14 @@ export default function MultiplayerArena({ profile, onExit }) {
   function CommunicationPanel() {
     return <section className="mg-communication" aria-label="Player communication">
       <div className="mg-comm-head"><div><MessageCircle size={17}/><b>Room chat</b><span>{players.length} players</span></div><div className="mg-voice-controls"><button type="button" onClick={toggleVoice} title={voiceEnabled ? "Turn voice off" : "Join voice chat"}>{voiceEnabled ? <Mic size={16}/> : <MicOff size={16}/>} {voiceEnabled ? "Voice on" : "Join voice"}</button>{voiceEnabled && <><button type="button" onClick={toggleMute} title={voiceMuted ? "Unmute microphone" : "Mute microphone"}>{voiceMuted ? <MicOff size={16}/> : <Mic size={16}/>}</button><button type="button" onClick={toggleSpeaker} title={speakerEnabled ? "Mute speakers" : "Enable speakers"}>{speakerEnabled ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button></>}</div></div>
-      <p className="mg-voice-status">{voiceStatus} · Voice is peer-to-peer; microphone starts only when you tap Join voice.</p>
+      <p className="mg-voice-status">{voiceStatus} · Network: {voiceNetwork} · Voice is peer-to-peer; microphone starts only when you tap Join voice.</p>
+      {voiceEnabled && <label className="mg-audio-device-control">Microphone
+        <select aria-label="Select microphone" value={selectedAudioInputId} disabled={audioDeviceBusy} onChange={e => changeAudioInput(e.target.value)}>
+          {audioInputs.length ? audioInputs.map((device, index) => <option key={device.deviceId || index} value={device.deviceId}>{device.label}</option>) : <option value="default">Default microphone</option>}
+        </select>
+        {audioDeviceBusy && <small>Switching…</small>}
+      </label>}
+      {voiceEnabled && <label className="mg-volume-control">Speaker volume <input aria-label="Speaker volume" type="range" min="0" max="100" value={Math.round(speakerVolume * 100)} onChange={e => changeSpeakerVolume(Number(e.target.value) / 100)} /><b>{Math.round(speakerVolume * 100)}%</b></label>}
       {players.length > 1 && <div className="mg-voice-participants" aria-label="Voice participant status">
         {players.filter(player => player.user_id !== userIdRef.current).map(player => {
           const peer = voicePeerStates[player.user_id] || {};
